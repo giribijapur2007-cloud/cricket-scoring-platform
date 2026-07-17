@@ -8,10 +8,6 @@ datasource db {
 }
 
 // ========================
-// ENUMS (as String constants)
-// ========================
-
-// ========================
 // USER & AUTH
 // ========================
 
@@ -22,13 +18,12 @@ model User {
   name          String
   phone         String?   @unique
   avatar        String?
-  role          String    @default("VIEWER") // ADMIN, ASSOCIATION_ADMIN, TOURNAMENT_ORGANIZER, CLUB, TEAM_OWNER, CAPTAIN, SCORER, PLAYER, UMPIRE, VIEWER, GUEST
+  role          String    @default("VIEWER")
   isVerified    Boolean   @default(false)
   isActive      Boolean   @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  // Relations
   playerProfile       PlayerProfile?
   ownedTeams          TeamOwner[]
   captainedTeams      TeamCaptain[]
@@ -37,9 +32,13 @@ model User {
   notifications       Notification[]
   auditLogs           AuditLog[]
   subscriptions       Subscription[]
-  socialFollowers     SocialFollow?        @relation("Follower")
-  socialFollowing     SocialFollow?        @relation("Following")
+  followers           SocialFollow[] @relation("FollowerUser")
+  following           SocialFollow[] @relation("FollowingUser")
   achievements        UserAchievement[]
+  sessions            Session[]
+  groundBookings      GroundBooking[]
+  ownedTournaments    Tournament[]
+  likedItems          Like[]
 
   @@index([role])
   @@index([email])
@@ -66,7 +65,7 @@ model OTPVerification {
   phone     String?
   email     String?
   otp       String
-  purpose   String   // LOGIN, SIGNUP, RESET_PASSWORD, VERIFY_EMAIL, VERIFY_PHONE
+  purpose   String
   expiresAt DateTime
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -92,13 +91,16 @@ model Team {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  // Relations
-  owners     TeamOwner[]
-  captains   TeamCaptain[]
-  players    TeamPlayer[]
-  homeMatches Match[]       @relation("HomeTeam")
-  awayMatches Match[]       @relation("AwayTeam")
+  owners        TeamOwner[]
+  captains      TeamCaptain[]
+  players       TeamPlayer[]
+  homeMatches   Match[]       @relation("HomeTeam")
+  awayMatches   Match[]       @relation("AwayTeam")
   tournamentTeams TournamentTeam[]
+  wonMatches    Match[]       @relation("Winner")
+  tossWonMatches Match[]      @relation("TossWinner")
+  inningsBatting Innings[]    @relation("InningsBatting")
+  inningsBowling Innings[]    @relation("InningsBowling")
 
   @@index([name])
   @@index([city])
@@ -109,7 +111,7 @@ model TeamOwner {
   id        String   @id @default(cuid())
   userId    String
   teamId    String
-  role      String   @default("OWNER") // OWNER, MANAGER, COACH
+  role      String   @default("OWNER")
   joinedAt  DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -140,12 +142,12 @@ model TeamPlayer {
   playerId     String
   battingOrder Int?
   bowlingOrder Int?
-  role         String   @default("PLAYER") // PLAYER, WICKETKEEPER, ALLROUNDER
+  role         String   @default("PLAYER")
   jerseyNumber Int?
   joinedAt     DateTime @default(now())
   leftAt       DateTime?
 
-  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  team   Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
   player PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
   @@unique([teamId, playerId])
@@ -165,10 +167,10 @@ model PlayerProfile {
   dateOfBirth     DateTime?
   gender          String   @default("MALE")
   photo           String?
-  battingStyle    String   @default("RIGHT_HAND") // RIGHT_HAND, LEFT_HAND
-  bowlingStyle    String?  // FAST, MEDIUM, SPIN, LEFT_ARM_FAST, LEFT_ARM_SPIN, LEG_SPIN, OFF_SPIN
-  bowlingArm      String?  // RIGHT, LEFT
-  primaryRole     String   @default("BATSMAN") // BATSMAN, BOWLER, ALLROUNDER, WICKETKEEPER
+  battingStyle    String   @default("RIGHT_HAND")
+  bowlingStyle    String?
+  bowlingArm      String?
+  primaryRole     String   @default("BATSMAN")
   battingHand     String   @default("RIGHT")
   height          Float?
   weight          Float?
@@ -180,11 +182,12 @@ model PlayerProfile {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   teams    TeamPlayer[]
   batting  BattingInnings[]
   bowling  BowlingInnings[]
   awards   Award[]
+  tournamentStats TournamentStatistic[]
 
   @@index([lastName])
   @@index([primaryRole])
@@ -219,19 +222,21 @@ model Ground {
   latitude     Float?
   longitude    Float?
   address      String?
-  pitchType    String   @default("TURF") // TURF, ARTIFICIAL, MATTING, CONCRETE
-  boundarySize Int?     // in meters
+  pitchType    String   @default("TURF")
+  boundarySize Int?
   capacity     Int?
   hasFloodlights Boolean @default(false)
   hasIndoor    Boolean  @default(false)
-  photos       String?  // JSON array of photo URLs
-  amenities    String?  // JSON object
+  photos       String?
+  amenities    String?
   description  String?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  matches Match[]
+  matches  Match[]
+  bookings GroundBooking[]
+  tournaments Tournament[]
 
   @@index([city])
   @@index([name])
@@ -245,7 +250,7 @@ model GroundBooking {
   date      DateTime
   startTime DateTime
   endTime   DateTime
-  status    String   @default("PENDING") // PENDING, CONFIRMED, CANCELLED, COMPLETED
+  status    String   @default("PENDING")
   amount    Float?
   createdAt DateTime @default(now())
 
@@ -266,9 +271,9 @@ model Tournament {
   shortName       String?
   logo            String?
   description     String?
-  format          String   @default("LEAGUE") // LEAGUE, KNOCKOUT, ROUND_ROBIN, SUPER_LEAGUE, DOUBLE_ELIMINATION
+  format          String   @default("LEAGUE")
   sport           String   @default("CRICKET")
-  ballType        String   @default("LEATHER") // LEATHER, TENNIS, TAPE
+  ballType        String   @default("LEATHER")
   oversPerInnings Int      @default(20)
   maxOversPerBowler Int?
   teamSize        Int      @default(11)
@@ -277,16 +282,16 @@ model Tournament {
   city            String?
   country         String   @default("India")
   groundId        String?
-  status          String   @default("UPCOMING") // UPCOMING, LIVE, COMPLETED, CANCELLED
+  status          String   @default("UPCOMING")
   ownerId         String
   prizePool       Float?
-  rules           String?  // JSON object with tournament rules
+  rules           String?
   isPublished     Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  owner         User             @relation(fields: [ownerId], references: [id])
-  ground        Ground?          @relation(fields: [groundId], references: [id])
+  owner         User               @relation(fields: [ownerId], references: [id])
+  ground        Ground?            @relation(fields: [groundId], references: [id])
   teams         TournamentTeam[]
   matches       Match[]
   groups        TournamentGroup[]
@@ -305,11 +310,11 @@ model TournamentTeam {
   teamId       String
   groupId      String?
   seed         Int?
-  status       String   @default("CONFIRMED") // CONFIRMED, PENDING, ELIMINATED
+  status       String   @default("CONFIRMED")
   joinedAt     DateTime @default(now())
 
-  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  team       Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  tournament Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
   group      TournamentGroup? @relation(fields: [groupId], references: [id])
 
   @@unique([tournamentId, teamId])
@@ -320,11 +325,12 @@ model TournamentTeam {
 model TournamentGroup {
   id           String   @id @default(cuid())
   tournamentId String
-  name         String   // "A", "B", "C"
+  name         String
   description  String?
 
   tournament Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   teams     TournamentTeam[]
+  matches   Match[]
 
   @@unique([tournamentId, name])
   @@map("tournament_groups")
@@ -338,7 +344,7 @@ model Match {
   id                String    @id @default(cuid())
   tournamentId      String?
   groupId           String?
-  round             String?   // "GROUP", "QUARTER_FINAL", "SEMI_FINAL", "FINAL", "SUPER_OVER"
+  round             String?
   matchNumber       Int?
   homeTeamId        String
   awayTeamId        String
@@ -348,8 +354,8 @@ model Match {
   oversPerInnings   Int       @default(20)
   maxOversPerBowler Int?
   ballType          String    @default("LEATHER")
-  status            String    @default("SCHEDULED") // SCHEDULED, LIVE, COMPLETED, ABANDONED, NO_RESULT, TIED, RAIN_DELAY
-  result            String?   // HOME_WIN, AWAY_WIN, TIE, NO_RESULT, DL_METHOD, ABANDONED
+  status            String    @default("SCHEDULED")
+  result            String?
   resultDescription String?
   winnerId          String?
   manOfTheMatch     String?
@@ -362,9 +368,9 @@ model Match {
   dlTarget          Int?
   dlRevisedOvers    Float?
   tossWinnerId      String?
-  tossDecision      String?   // BAT, BOWL
-  homePlayXI        String?   // JSON array of player IDs
-  awayPlayXI        String?   // JSON array of player IDs
+  tossDecision      String?
+  homePlayXI        String?
+  awayPlayXI        String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -393,34 +399,34 @@ model Match {
 // ========================
 
 model Innings {
-  id          String   @id @default(cuid())
-  matchId     String
-  teamId      String
+  id            String   @id @default(cuid())
+  matchId       String
   battingTeamId String
   bowlingTeamId String
-  inningsNumber Int     @default(1)
-  runs        Int      @default(0)
-  wickets     Int      @default(0)
-  overs       Float    @default(0)
-  balls       Int      @default(0)
-  extras      Int      @default(0)
-  wides       Int      @default(0)
-  noBalls     Int      @default(0)
-  byes        Int      @default(0)
-  legByes     Int      @default(0)
-  penaltyRuns Int      @default(0)
-  target      Int?
-  isCompleted Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  inningsNumber Int      @default(1)
+  runs          Int      @default(0)
+  wickets       Int      @default(0)
+  overs         Float    @default(0)
+  balls         Int      @default(0)
+  extras        Int      @default(0)
+  wides         Int      @default(0)
+  noBalls       Int      @default(0)
+  byes          Int      @default(0)
+  legByes       Int      @default(0)
+  penaltyRuns   Int      @default(0)
+  target        Int?
+  isCompleted   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  match        Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  battingTeam  Team             @relation("InningsBatting", fields: [battingTeamId], references: [id])
-  bowlingTeam  Team             @relation("InningsBowling", fields: [bowlingTeamId], references: [id])
-  batting      BattingInnings[]
-  bowling      BowlingInnings[]
+  match       Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  battingTeam Team             @relation("InningsBatting", fields: [battingTeamId], references: [id])
+  bowlingTeam Team             @relation("InningsBowling", fields: [bowlingTeamId], references: [id])
+  batting     BattingInnings[]
+  bowling     BowlingInnings[]
   partnerships Partnership[]
-  fow          FallOfWicket[]
+  fow         FallOfWicket[]
+  ballByBall  BallByBall[]
 
   @@index([matchId])
   @@index([battingTeamId])
@@ -432,42 +438,43 @@ model Innings {
 // ========================
 
 model BallByBall {
-  id            String   @id @default(cuid())
-  matchId       String
-  inningsId     String
-  overNumber    Int
-  ballNumber    Int
+  id              String   @id @default(cuid())
+  matchId         String
+  inningsId       String
+  overNumber      Int
+  ballNumber      Int
   totalBallNumber Int
-  strikerId     String?
-  nonStrikerId  String?
-  bowlerId      String?
-  deliveryType  String   @default("NORMAL") // NORMAL, WIDE, NO_BALL, WIDE_NO_BALL, BYE, LEG_BYE, DEAD_BALL, FREE_HIT
-  runsScored    Int      @default(0)
-  isFour        Boolean  @default(false)
-  isSix         Boolean  @default(false)
-  isWicket      Boolean  @default(false)
-  wicketType    String?  // BOWLED, CAUGHT, LBW, RUN_OUT, STUMPED, HIT_WICKET, CAUGHT_AND_BOWLED, RETIRED_HURT, RETIRED_OUT, TIMED_OUT, OBSTRUCTING_FIELD, HANDLED_BALL, MANKAD
+  strikerId       String?
+  nonStrikerId    String?
+  bowlerId        String?
+  deliveryType    String   @default("NORMAL")
+  runsScored      Int      @default(0)
+  isFour          Boolean  @default(false)
+  isSix           Boolean  @default(false)
+  isWicket        Boolean  @default(false)
+  wicketType      String?
   wicketBatsmanId String?
   wicketFielderId String?
   wicketKeeperId  String?
-  extraRuns     Int      @default(0)
-  byeRuns       Int      @default(0)
-  legByeRuns    Int      @default(0)
-  wideRuns      Int      @default(0)
-  noBallRuns    Int      @default(0)
-  penaltyRuns   Int      @default(0)
-  isFreeHit     Boolean  @default(false)
-  isReview      Boolean  @default(false)
-  reviewResult  String?  // UPHOLD, OVERTURN, INCONCLUSIVE
-  reviewTeamId  String?
-  scorerId      String?
-  commentary    String?
-  timestamp     DateTime @default(now())
-  createdAt     DateTime @default(now())
+  extraRuns       Int      @default(0)
+  byeRuns         Int      @default(0)
+  legByeRuns      Int      @default(0)
+  wideRuns        Int      @default(0)
+  noBallRuns      Int      @default(0)
+  penaltyRuns     Int      @default(0)
+  isFreeHit       Boolean  @default(false)
+  isReview        Boolean  @default(false)
+  reviewResult    String?
+  reviewTeamId    String?
+  scorerId        String?
+  commentary      String?
+  timestamp       DateTime @default(now())
+  createdAt       DateTime @default(now())
 
   match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
   innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
   scorer  User?   @relation(fields: [scorerId], references: [id])
+  commentaryItems Commentary[]
 
   @@index([matchId])
   @@index([inningsId])
@@ -480,23 +487,23 @@ model BallByBall {
 // ========================
 
 model BattingInnings {
-  id            String   @id @default(cuid())
-  inningsId     String
-  playerId      String
-  teamId        String
-  battingOrder  Int
-  runs          Int      @default(0)
-  balls         Int      @default(0)
-  fours         Int      @default(0)
-  sixes         Int      @default(0)
-  isOut         Boolean  @default(false)
-  dismissalType String?  // BOWLED, CAUGHT, LBW, RUN_OUT, STUMPED, HIT_WICKET, RETIRED_HURT, RETIRED_OUT, NOT_OUT
-  dismissalBowlerId String?
+  id                 String   @id @default(cuid())
+  inningsId          String
+  playerId           String
+  teamId             String
+  battingOrder       Int
+  runs               Int      @default(0)
+  balls              Int      @default(0)
+  fours              Int      @default(0)
+  sixes              Int      @default(0)
+  isOut              Boolean  @default(false)
+  dismissalType      String?
+  dismissalBowlerId  String?
   dismissalFielderId String?
   dismissalKeeperId  String?
-  strikeRate   Float?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  strikeRate         Float?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   innings Innings       @relation(fields: [inningsId], references: [id], onDelete: Cascade)
   player  PlayerProfile @relation(fields: [playerId], references: [id])
@@ -537,17 +544,17 @@ model BowlingInnings {
 // ========================
 
 model Partnership {
-  id               String   @id @default(cuid())
-  inningsId        String
-  batsmanOneId     String
-  batsmanTwoId     String
-  runs             Int      @default(0)
-  balls            Int      @default(0)
-  batsmanOneRuns   Int      @default(0)
-  batsmanTwoRuns   Int      @default(0)
-  isCurrent        Boolean  @default(true)
-  wicketNumber     Int?
-  createdAt        DateTime @default(now())
+  id             String   @id @default(cuid())
+  inningsId      String
+  batsmanOneId   String
+  batsmanTwoId   String
+  runs           Int      @default(0)
+  balls          Int      @default(0)
+  batsmanOneRuns Int      @default(0)
+  batsmanTwoRuns Int      @default(0)
+  isCurrent      Boolean  @default(true)
+  wicketNumber   Int?
+  createdAt      DateTime @default(now())
 
   innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
 
@@ -583,12 +590,12 @@ model Commentary {
   overNumber  Int?
   ballNumber  Int?
   text        String
-  type        String   @default("AUTO") // AUTO, MANUAL, AI, EMOJI
+  type        String   @default("AUTO")
   isHighlight Boolean  @default(false)
   createdAt   DateTime @default(now())
 
-  match  Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  ball   BallByBall? @relation(fields: [ballId], references: [id])
+  match Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  ball  BallByBall? @relation(fields: [ballId], references: [id])
 
   @@index([matchId])
   @@map("commentary")
@@ -603,7 +610,7 @@ model Award {
   tournamentId String?
   matchId      String?
   playerId     String
-  awardType    String   // MAN_OF_THE_MATCH, MAN_OF_THE_SERIES, ORANGE_CAP, PURPLE_CAP, BEST_BATSMAN, BEST_BOWLER, BEST_FIELDER, EMERGING_PLAYER, FAIR_PLAY
+  awardType    String
   description  String?
   season       String?
   matchNumber  Int?
@@ -619,14 +626,14 @@ model Award {
 }
 
 model TournamentStatistic {
-  id              String   @id @default(cuid())
-  tournamentId    String
-  playerId        String
-  category        String   // RUNS, WICKETS, CATCHES, SIXES, FOURS, HIGHEST_SCORE, BEST_BOWLING, ECONOMY, STRIKE_RATE, AVERAGE, MVP_POINTS
-  value           Float
-  rank            Int?
-  updatedAt       DateTime @updatedAt
-  createdAt       DateTime @default(now())
+  id           String   @id @default(cuid())
+  tournamentId String
+  playerId     String
+  category     String
+  value        Float
+  rank         Int?
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
 
   tournament Tournament    @relation(fields: [tournamentId], references: [id])
   player     PlayerProfile @relation(fields: [playerId], references: [id])
@@ -646,8 +653,8 @@ model SocialFollow {
   followingId String
   createdAt  DateTime @default(now())
 
-  follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
-  following User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+  follower  User @relation("FollowerUser", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("FollowingUser", fields: [followingId], references: [id], onDelete: Cascade)
 
   @@unique([followerId, followingId])
   @@index([followerId])
@@ -665,8 +672,8 @@ model Comment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
   replies Comment[] @relation("CommentReplies")
 
   @@index([userId])
@@ -677,9 +684,11 @@ model Comment {
 model Like {
   id        String   @id @default(cuid())
   userId    String
-  targetType String   // MATCH, COMMENT, POST, TEAM, PLAYER
+  targetType String
   targetId  String
   createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, targetType, targetId])
   @@map("likes")
@@ -694,8 +703,8 @@ model Notification {
   userId    String
   title     String
   body      String
-  type      String   @default("INFO") // MATCH, TOURNAMENT, TEAM, SOCIAL, SYSTEM, PAYMENT
-  data      String?  // JSON
+  type      String   @default("INFO")
+  data      String?
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -707,23 +716,23 @@ model Notification {
 }
 
 // ========================
-// SUBSCRIPTIONS & PAYMENTS
+// SUBSCRIPTIONS
 // ========================
 
 model Subscription {
-  id            String   @id @default(cuid())
-  userId        String
-  plan          String   @default("FREE") // FREE, PREMIUM, PRO, ENTERPRISE
-  status        String   @default("ACTIVE") // ACTIVE, CANCELLED, EXPIRED, PAST_DUE
-  startDate     DateTime @default(now())
-  endDate       DateTime?
-  amount        Float?
-  currency      String   @default("INR")
+  id              String   @id @default(cuid())
+  userId          String
+  plan            String   @default("FREE")
+  status          String   @default("ACTIVE")
+  startDate       DateTime @default(now())
+  endDate         DateTime?
+  amount          Float?
+  currency        String   @default("INR")
   paymentProvider String?
-  paymentId     String?
-  invoiceUrl    String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  paymentId       String?
+  invoiceUrl      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -741,7 +750,7 @@ model AuditLog {
   action    String
   resource  String
   resourceId String?
-  details   String?  // JSON
+  details   String?
   ipAddress String?
   userAgent String?
   createdAt DateTime @default(now())

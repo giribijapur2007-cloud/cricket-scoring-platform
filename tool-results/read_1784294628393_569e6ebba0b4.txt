@@ -1,0 +1,858 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useCallback } from 'react';
+     4→import { motion } from 'framer-motion';
+     5→import {
+     6→  Swords,
+     7→  Radio,
+     8→  Users,
+     9→  User,
+    10→  Trophy,
+    11→  Eye,
+    12→  Calendar,
+    13→  MapPin,
+    14→  Clock,
+    15→  ChevronRight,
+    16→  Crown,
+    17→  Target,
+    18→  Flame,
+    19→  TrendingUp,
+    20→  Zap,
+    21→} from 'lucide-react';
+    22→import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
+    23→import { Badge } from '@/components/ui/badge';
+    24→import { Button } from '@/components/ui/button';
+    25→import { Skeleton } from '@/components/ui/skeleton';
+    26→import {
+    27→  Table,
+    28→  TableHeader,
+    29→  TableBody,
+    30→  TableRow,
+    31→  TableHead,
+    32→  TableCell,
+    33→} from '@/components/ui/table';
+    34→import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+    35→import { Separator } from '@/components/ui/separator';
+    36→import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+    37→import { useAppStore } from '@/store/app-store';
+    38→import type { Match, PointsTableRowAPI, TournamentStatWithPlayer } from '@/lib/types';
+    39→import { MATCH_STATUS_COLORS } from '@/lib/constants';
+    40→
+    41→// ─── Animation Variants ───────────────────────────────────────────────────
+    42→
+    43→const containerVariants = {
+    44→  hidden: { opacity: 0 },
+    45→  visible: {
+    46→    opacity: 1,
+    47→    transition: { staggerChildren: 0.08 },
+    48→  },
+    49→};
+    50→
+    51→const itemVariants = {
+    52→  hidden: { opacity: 0, y: 20 },
+    53→  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } },
+    54→};
+    55→
+    56→const cardHover = {
+    57→  scale: 1.02,
+    58→  transition: { duration: 0.2 },
+    59→};
+    60→
+    61→// ─── Helper Functions ───────────────────────────────────────────────────────
+    62→
+    63→function formatDate(dateStr: string): string {
+    64→  const d = new Date(dateStr);
+    65→  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    66→}
+    67→
+    68→function formatTime(dateStr: string | undefined): string {
+    69→  if (!dateStr) return '';
+    70→  const d = new Date(dateStr);
+    71→  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    72→}
+    73→
+    74→function formatOvers(overs: number): string {
+    75→  return overs.toFixed(1);
+    76→}
+    77→
+    78→function getPlayerName(player?: { firstName: string; lastName: string; user?: { name: string } } | null): string {
+    79→  if (!player) return 'Unknown';
+    80→  return player.user?.name || `${player.firstName} ${player.lastName}`;
+    81→}
+    82→
+    83→function getPlayerInitials(player?: { firstName: string; lastName: string; user?: { name: string } } | null): string {
+    84→  if (!player) return '?';
+    85→  const name = player.user?.name || `${player.firstName} ${player.lastName}`;
+    86→  return name
+    87→    .split(' ')
+    88→    .map((n) => n[0])
+    89→    .join('')
+    90→    .toUpperCase()
+    91→    .slice(0, 2);
+    92→}
+    93→
+    94→// ─── Skeleton Components ───────────────────────────────────────────────────
+    95→
+    96→function StatCardSkeleton() {
+    97→  return (
+    98→    <Card className="py-4">
+    99→      <CardContent className="flex items-center gap-4">
+   100→        <Skeleton className="h-12 w-12 rounded-full" />
+   101→        <div className="space-y-2">
+   102→          <Skeleton className="h-8 w-16" />
+   103→          <Skeleton className="h-4 w-24" />
+   104→        </div>
+   105→      </CardContent>
+   106→    </Card>
+   107→  );
+   108→}
+   109→
+   110→function LiveMatchCardSkeleton() {
+   111→  return (
+   112→    <Card className="min-w-[300px] shrink-0">
+   113→      <CardContent className="space-y-4 p-4">
+   114→        <div className="flex items-center justify-between">
+   115→          <Skeleton className="h-5 w-12" />
+   116→          <Skeleton className="h-4 w-20" />
+   117→        </div>
+   118→        <Skeleton className="h-6 w-full" />
+   119→        <Skeleton className="h-10 w-full" />
+   120→        <Skeleton className="h-4 w-full" />
+   121→        <Skeleton className="h-9 w-20" />
+   122→      </CardContent>
+   123→    </Card>
+   124→  );
+   125→}
+   126→
+   127→function TableSkeleton({ rows = 4 }: { rows?: number }) {
+   128→  return (
+   129→    <div className="space-y-3">
+   130→      {Array.from({ length: rows }).map((_, i) => (
+   131→        <Skeleton key={i} className="h-12 w-full rounded-lg" />
+   132→      ))}
+   133→    </div>
+   134→  );
+   135→}
+   136→
+   137→// ─── Stat Card Component ────────────────────────────────────────────────────
+   138→
+   139→interface StatCardProps {
+   140→  icon: React.ReactNode;
+   141→  value: number;
+   142→  label: string;
+   143→  color?: string;
+   144→  index: number;
+   145→}
+   146→
+   147→function StatCard({ icon, value, label, index }: StatCardProps) {
+   148→  return (
+   149→    <motion.div variants={itemVariants} whileHover={cardHover}>
+   150→      <Card className="py-4 hover:border-primary/30 transition-colors">
+   151→        <CardContent className="flex items-center gap-4">
+   152→          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+   153→            {icon}
+   154→          </div>
+   155→          <div>
+   156→            <motion.p
+   157→              className="text-3xl font-bold tracking-tight"
+   158→              initial={{ scale: 0 }}
+   159→              animate={{ scale: 1 }}
+   160→              transition={{ delay: index * 0.1 + 0.2, type: 'spring', stiffness: 200 }}
+   161→            >
+   162→              {value.toLocaleString()}
+   163→            </motion.p>
+   164→            <p className="text-sm text-muted-foreground">{label}</p>
+   165→          </div>
+   166→        </CardContent>
+   167→      </Card>
+   168→    </motion.div>
+   169→  );
+   170→}
+   171→
+   172→// ─── Live Match Card Component ─────────────────────────────────────────────
+   173→
+   174→interface LiveMatchCardProps {
+   175→  match: Match;
+   176→  onSelect: (id: string) => void;
+   177→}
+   178→
+   179→function LiveMatchCard({ match, onSelect }: LiveMatchCardProps) {
+   180→  const battingTeam = match.homeScore > 0 ? match.homeTeam : match.awayTeam;
+   181→  const battingScore = match.homeScore > 0 ? match.homeScore : match.awayScore;
+   182→  const battingWickets = match.homeScore > 0 ? match.homeWickets : match.awayWickets;
+   183→  const battingOvers = match.homeScore > 0 ? match.homeOvers : match.awayOvers;
+   184→
+   185→  return (
+   186→    <motion.div variants={itemVariants} whileHover={cardHover}>
+   187→      <Card className="min-w-[300px] shrink-0 border-red-500/30 bg-red-500/5 hover:border-red-500/50 transition-colors">
+   188→        <CardContent className="space-y-3 p-4">
+   189→          {/* Header */}
+   190→          <div className="flex items-center justify-between">
+   191→            <Badge className="bg-red-500 text-white gap-1.5 px-2.5">
+   192→              <span className="inline-block h-2 w-2 rounded-full bg-white live-dot" />
+   193→              LIVE
+   194→            </Badge>
+   195→            {match.matchNumber && (
+   196→              <span className="text-xs text-muted-foreground">
+   197→                Match {match.matchNumber} {match.round && `· ${match.round}`}
+   198→              </span>
+   199→            )}
+   200→          </div>
+   201→
+   202→          {/* Teams */}
+   203→          <div className="flex items-center justify-between gap-3">
+   204→            <div className="flex flex-col items-center gap-1 text-center flex-1">
+   205→              <Avatar className="h-10 w-10">
+   206→                <AvatarFallback className="text-xs font-bold bg-primary/10 text-primary">
+   207→                  {match.homeTeam?.shortName || 'HM'}
+   208→                </AvatarFallback>
+   209→              </Avatar>
+   210→              <span className="text-sm font-semibold truncate w-full">
+   211→                {match.homeTeam?.shortName || 'Home'}
+   212→              </span>
+   213→              <span className="text-lg font-bold">
+   214→                {match.homeScore}/{match.homeWickets}
+   215→              </span>
+   216→              <span className="text-xs text-muted-foreground">
+   217→                ({formatOvers(match.homeOvers)} ov)
+   218→              </span>
+   219→            </div>
+   220→            <span className="text-xs text-muted-foreground font-medium px-1">VS</span>
+   221→            <div className="flex flex-col items-center gap-1 text-center flex-1">
+   222→              <Avatar className="h-10 w-10">
+   223→                <AvatarFallback className="text-xs font-bold bg-primary/10 text-primary">
+   224→                  {match.awayTeam?.shortName || 'AW'}
+   225→                </AvatarFallback>
+   226→              </Avatar>
+   227→              <span className="text-sm font-semibold truncate w-full">
+   228→                {match.awayTeam?.shortName || 'Away'}
+   229→              </span>
+   230→              <span className="text-lg font-bold">
+   231→                {match.awayScore}/{match.awayWickets}
+   232→              </span>
+   233→              <span className="text-xs text-muted-foreground">
+   234→                {match.awayScore > 0 ? `(${formatOvers(match.awayOvers)} ov)` : '(Yet to bat)'}
+   235→              </span>
+   236→            </div>
+   237→          </div>
+   238→
+   239→          {/* Score info */}
+   240→          <Separator />
+   241→          <div className="text-xs text-muted-foreground">
+   242→            <span className="font-medium text-foreground">
+   243→              {battingTeam?.shortName || 'Team'}
+   244→            </span>
+   245→            : {battingScore}/{battingWickets} ({formatOvers(battingOvers)} ov)
+   246→          </div>
+   247→
+   248→          <Button
+   249→            size="sm"
+   250→            className="w-full"
+   251→            onClick={() => onSelect(match.id)}
+   252→          >
+   253→            <Eye className="h-3.5 w-3.5" />
+   254→            View Match
+   255→          </Button>
+   256→        </CardContent>
+   257→      </Card>
+   258→    </motion.div>
+   259→  );
+   260→}
+   261→
+   262→// ─── Upcoming Match Row Component ──────────────────────────────────────────
+   263→
+   264→interface UpcomingMatchRowProps {
+   265→  match: Match;
+   266→  index: number;
+   267→}
+   268→
+   269→function UpcomingMatchRow({ match, index }: UpcomingMatchRowProps) {
+   270→  return (
+   271→    <motion.div
+   272→      variants={itemVariants}
+   273→      className="flex items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50"
+   274→    >
+   275→      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold">
+   276→        {match.matchNumber || index + 1}
+   277→      </div>
+   278→      <div className="flex flex-1 items-center justify-between gap-2 min-w-0">
+   279→        <div className="flex items-center gap-2 min-w-0 flex-1">
+   280→          <span className="text-sm font-medium truncate">
+   281→            {match.homeTeam?.shortName}
+   282→          </span>
+   283→          <span className="text-xs text-muted-foreground">vs</span>
+   284→          <span className="text-sm font-medium truncate">
+   285→            {match.awayTeam?.shortName}
+   286→          </span>
+   287→        </div>
+   288→        <div className="flex items-center gap-3 shrink-0 text-xs text-muted-foreground">
+   289→          <span className="flex items-center gap-1">
+   290→            <Calendar className="h-3 w-3" />
+   291→            {formatDate(match.scheduledDate)}
+   292→          </span>
+   293→          {match.scheduledTime && (
+   294→            <span className="flex items-center gap-1">
+   295→              <Clock className="h-3 w-3" />
+   296→              {formatTime(match.scheduledTime)}
+   297→            </span>
+   298→          )}
+   299→        </div>
+   300→      </div>
+   301→      {match.ground && (
+   302→        <span className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+   303→          <MapPin className="h-3 w-3" />
+   304→          {match.ground.city}
+   305→        </span>
+   306→      )}
+   307→    </motion.div>
+   308→  );
+   309→}
+   310→
+   311→// ─── Recent Result Card Component ──────────────────────────────────────────
+   312→
+   313→interface RecentResultProps {
+   314→  match: Match;
+   315→}
+   316→
+   317→function RecentResultCard({ match }: RecentResultProps) {
+   318→  const isHomeWinner = match.winnerId === match.homeTeamId;
+   319→
+   320→  return (
+   321→    <motion.div variants={itemVariants}>
+   322→      <Card className="py-3 hover:border-primary/30 transition-colors">
+   323→        <CardContent className="flex items-center justify-between gap-3 p-4">
+   324→          <div className="flex flex-1 items-center gap-3 min-w-0">
+   325→            <Avatar className="h-8 w-8 shrink-0">
+   326→              <AvatarFallback className="text-[10px] font-bold bg-primary/10 text-primary">
+   327→                {match.homeTeam?.shortName || 'HM'}
+   328→              </AvatarFallback>
+   329→            </Avatar>
+   330→            <div className="min-w-0">
+   331→              <div className="flex items-center gap-1.5">
+   332→                <span className={`text-sm font-medium ${isHomeWinner ? 'text-primary font-bold' : ''}`}>
+   333→                  {match.homeTeam?.shortName}
+   334→                </span>
+   335→                <span className="text-xs text-muted-foreground">{match.homeScore}/{match.homeWickets}</span>
+   336→              </div>
+   337→              <div className="flex items-center gap-1.5">
+   338→                <span className={`text-sm font-medium ${!isHomeWinner ? 'text-primary font-bold' : ''}`}>
+   339→                  {match.awayTeam?.shortName}
+   340→                </span>
+   341→                <span className="text-xs text-muted-foreground">{match.awayScore}/{match.awayWickets}</span>
+   342→              </div>
+   343→            </div>
+   344→          </div>
+   345→          <div className="text-right shrink-0">
+   346→            <Badge className={MATCH_STATUS_COLORS[match.status] || 'bg-gray-500 text-white'}>
+   347→              {match.status}
+   348→            </Badge>
+   349→            {match.resultDescription && (
+   350→              <p className="mt-1 text-xs text-muted-foreground max-w-[160px] truncate">
+   351→                {match.resultDescription}
+   352→              </p>
+   353→            )}
+   354→          </div>
+   355→        </CardContent>
+   356→      </Card>
+   357→    </motion.div>
+   358→  );
+   359→}
+   360→
+   361→// ─── Player Leader Card Component ─────────────────────────────────────────
+   362→
+   363→interface LeaderCardProps {
+   364→  title: string;
+   365→  icon: React.ReactNode;
+   366→  color: string;
+   367→  bgColor: string;
+   368→  players: TournamentStatWithPlayer[];
+   369→}
+   370→
+   371→function LeaderCard({ title, icon, color, bgColor, players }: LeaderCardProps) {
+   372→  return (
+   373→    <Card className="py-4">
+   374→      <CardHeader className="pb-0">
+   375→        <CardTitle className="flex items-center gap-2 text-base">
+   376→          <div className={`flex h-8 w-8 items-center justify-center rounded-full ${bgColor} ${color}`}>
+   377→            {icon}
+   378→          </div>
+   379→          {title}
+   380→        </CardTitle>
+   381→      </CardHeader>
+   382→      <CardContent className="space-y-3 pt-2">
+   383→        {players.length === 0 ? (
+   384→          <p className="text-sm text-muted-foreground text-center py-4">No data available</p>
+   385→        ) : (
+   386→          players.map((stat, idx) => (
+   387→            <motion.div
+   388→              key={stat.playerId}
+   389→              initial={{ opacity: 0, x: -10 }}
+   390→              animate={{ opacity: 1, x: 0 }}
+   391→              transition={{ delay: idx * 0.1 }}
+   392→              className="flex items-center gap-3 rounded-lg border p-2.5"
+   393→            >
+   394→              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">
+   395→                {idx + 1}
+   396→              </div>
+   397→              <Avatar className="h-8 w-8 shrink-0">
+   398→                <AvatarFallback className="text-[10px] font-bold">
+   399→                  {getPlayerInitials(stat.player)}
+   400→                </AvatarFallback>
+   401→              </Avatar>
+   402→              <div className="flex-1 min-w-0">
+   403→                <p className="text-sm font-medium truncate">{getPlayerName(stat.player)}</p>
+   404→                <p className="text-xs text-muted-foreground">
+   405→                  {title === 'Orange Cap' ? 'Runs' : 'Wickets'}
+   406→                </p>
+   407→              </div>
+   408→              <div className="text-right shrink-0">
+   409→                <p className={`text-lg font-bold ${color}`}>{stat.value}</p>
+   410→              </div>
+   411→            </motion.div>
+   412→          ))
+   413→        )}
+   414→      </CardContent>
+   415→    </Card>
+   416→  );
+   417→}
+   418→
+   419→// ─── Main Dashboard View ───────────────────────────────────────────────────
+   420→
+   421→export default function DashboardView() {
+   422→  const { setCurrentView, setSelectedMatchId } = useAppStore();
+   423→
+   424→  // ── State ──
+   425→  const [stats, setStats] = useState<{
+   426→    totalMatches: number;
+   427→    totalPlayers: number;
+   428→    totalTeams: number;
+   429→    totalTournaments: number;
+   430→    liveMatches: number;
+   431→  } | null>(null);
+   432→  const [recentResults, setRecentResults] = useState<Match[]>([]);
+   433→  const [liveMatches, setLiveMatches] = useState<Match[]>([]);
+   434→  const [upcomingMatches, setUpcomingMatches] = useState<Match[]>([]);
+   435→  const [pointsTable, setPointsTable] = useState<PointsTableRowAPI[]>([]);
+   436→  const [tournamentName, setTournamentName] = useState<string>('');
+   437→  const [topBatsmen, setTopBatsmen] = useState<TournamentStatWithPlayer[]>([]);
+   438→  const [topBowlers, setTopBowlers] = useState<TournamentStatWithPlayer[]>([]);
+   439→
+   440→  // ── Loading states ──
+   441→  const [statsLoading, setStatsLoading] = useState(true);
+   442→  const [liveLoading, setLiveLoading] = useState(true);
+   443→  const [upcomingLoading, setUpcomingLoading] = useState(true);
+   444→  const [resultsLoading, setResultsLoading] = useState(true);
+   445→  const [standingsLoading, setStandingsLoading] = useState(true);
+   446→  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+   447→
+   448→  // ── Data Fetching ──
+   449→
+   450→  const fetchDashboardStats = useCallback(async () => {
+   451→    try {
+   452→      setStatsLoading(true);
+   453→      const res = await fetch('/api/analytics/dashboard');
+   454→      if (!res.ok) throw new Error('Failed to fetch dashboard stats');
+   455→      const data = await res.json();
+   456→      setStats(data.stats);
+   457→      setRecentResults(data.recentResults || []);
+   458→    } catch {
+   459→      console.error('Error fetching dashboard stats');
+   460→    } finally {
+   461→      setStatsLoading(false);
+   462→      setResultsLoading(false);
+   463→    }
+   464→  }, []);
+   465→
+   466→  const fetchLiveMatches = useCallback(async () => {
+   467→    try {
+   468→      setLiveLoading(true);
+   469→      const res = await fetch('/api/matches?status=LIVE');
+   470→      if (!res.ok) throw new Error('Failed to fetch live matches');
+   471→      const data = await res.json();
+   472→      setLiveMatches(data.matches || []);
+   473→    } catch {
+   474→      console.error('Error fetching live matches');
+   475→    } finally {
+   476→      setLiveLoading(false);
+   477→    }
+   478→  }, []);
+   479→
+   480→  const fetchUpcomingMatches = useCallback(async () => {
+   481→    try {
+   482→      setUpcomingLoading(true);
+   483→      const res = await fetch('/api/matches?status=SCHEDULED');
+   484→      if (!res.ok) throw new Error('Failed to fetch upcoming matches');
+   485→      const data = await res.json();
+   486→      setUpcomingMatches(data.matches || []);
+   487→    } catch {
+   488→      console.error('Error fetching upcoming matches');
+   489→    } finally {
+   490→      setUpcomingLoading(false);
+   491→    }
+   492→  }, []);
+   493→
+   494→  const fetchTournamentData = useCallback(async () => {
+   495→    try {
+   496→      setStandingsLoading(true);
+   497→      setLeaderboardLoading(true);
+   498→      const tRes = await fetch('/api/tournaments');
+   499→      if (!tRes.ok) throw new Error('Failed to fetch tournaments');
+   500→      const tData = await tRes.json();
+   501→      const tournaments = tData.tournaments || [];
+   502→
+   503→      if (tournaments.length === 0) {
+   504→        setStandingsLoading(false);
+   505→        setLeaderboardLoading(false);
+   506→        return;
+   507→      }
+   508→
+   509→      const firstTournament = tournaments[0];
+   510→      setTournamentName(firstTournament.name);
+   511→
+   512→      // Fetch points table and stats in parallel
+   513→      const [ptRes, statRes] = await Promise.all([
+   514→        fetch(`/api/tournaments/${firstTournament.id}/points-table`),
+   515→        fetch(`/api/tournaments/${firstTournament.id}`),
+   516→      ]);
+   517→
+   518→      if (ptRes.ok) {
+   519→        const ptData = await ptRes.json();
+   520→        setPointsTable(ptData.pointsTable || []);
+   521→      }
+   522→
+   523→      if (statRes.ok) {
+   524→        const statData = await statRes.json();
+   525→        const allStats: TournamentStatWithPlayer[] = statData.tournament?.statistics || [];
+   526→        setTopBatsmen(
+   527→          allStats
+   528→            .filter((s) => s.category === 'RUNS')
+   529→            .sort((a, b) => b.value - a.value)
+   530→            .slice(0, 3)
+   531→        );
+   532→        setTopBowlers(
+   533→          allStats
+   534→            .filter((s) => s.category === 'WICKETS')
+   535→            .sort((a, b) => b.value - a.value)
+   536→            .slice(0, 3)
+   537→        );
+   538→      }
+   539→    } catch {
+   540→      console.error('Error fetching tournament data');
+   541→    } finally {
+   542→      setStandingsLoading(false);
+   543→      setLeaderboardLoading(false);
+   544→    }
+   545→  }, []);
+   546→
+   547→  useEffect(() => {
+   548→    fetchDashboardStats();
+   549→    fetchLiveMatches();
+   550→    fetchUpcomingMatches();
+   551→    fetchTournamentData();
+   552→  }, [fetchDashboardStats, fetchLiveMatches, fetchUpcomingMatches, fetchTournamentData]);
+   553→
+   554→  // ── Handlers ──
+   555→
+   556→  const handleViewMatch = (matchId: string) => {
+   557→    setSelectedMatchId(matchId);
+   558→    setCurrentView('matches');
+   559→  };
+   560→
+   561→  const handleViewAllStandings = () => {
+   562→    setCurrentView('tournaments');
+   563→  };
+   564→
+   565→  // ── Render ──
+   566→
+   567→  return (
+   568→    <motion.div
+   569→      className="space-y-6 p-4 md:p-6"
+   570→      variants={containerVariants}
+   571→      initial="hidden"
+   572→      animate="visible"
+   573→    >
+   574→      {/* Page Header */}
+   575→      <motion.div variants={itemVariants}>
+   576→        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">
+   577→          Dashboard
+   578→        </h1>
+   579→        <p className="text-muted-foreground mt-1">
+   580→          Welcome back! Here&apos;s what&apos;s happening across your cricket platform.
+   581→        </p>
+   582→      </motion.div>
+   583→
+   584→      {/* ── Top Stats Row ── */}
+   585→      <motion.div
+   586→        className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4"
+   587→        variants={containerVariants}
+   588→      >
+   589→        {statsLoading ? (
+   590→          <>
+   591→            <StatCardSkeleton />
+   592→            <StatCardSkeleton />
+   593→            <StatCardSkeleton />
+   594→            <StatCardSkeleton />
+   595→          </>
+   596→        ) : stats ? (
+   597→          <>
+   598→            <StatCard
+   599→              icon={<Swords className="h-5 w-5" />}
+   600→              value={stats.totalMatches}
+   601→              label="Total Matches"
+   602→              index={0}
+   603→            />
+   604→            <StatCard
+   605→              icon={<Radio className="h-5 w-5" />}
+   606→              value={stats.liveMatches}
+   607→              label="Live Matches"
+   608→              index={1}
+   609→            />
+   610→            <StatCard
+   611→              icon={<Users className="h-5 w-5" />}
+   612→              value={stats.totalTeams}
+   613→              label="Total Teams"
+   614→              index={2}
+   615→            />
+   616→            <StatCard
+   617→              icon={<User className="h-5 w-5" />}
+   618→              value={stats.totalPlayers}
+   619→              label="Total Players"
+   620→              index={3}
+   621→            />
+   622→          </>
+   623→        ) : null}
+   624→      </motion.div>
+   625→
+   626→      {/* ── Live Matches Section ── */}
+   627→      <motion.div variants={itemVariants}>
+   628→        <div className="flex items-center justify-between mb-3">
+   629→          <div className="flex items-center gap-2">
+   630→            <Zap className="h-5 w-5 text-red-500" />
+   631→            <h2 className="text-lg font-semibold">Live Matches</h2>
+   632→            {liveMatches.length > 0 && (
+   633→              <Badge variant="destructive" className="gap-1">
+   634→                <span className="inline-block h-1.5 w-1.5 rounded-full bg-white live-dot" />
+   635→                {liveMatches.length}
+   636→              </Badge>
+   637→            )}
+   638→          </div>
+   639→        </div>
+   640→
+   641→        {liveLoading ? (
+   642→          <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
+   643→            <LiveMatchCardSkeleton />
+   644→            <LiveMatchCardSkeleton />
+   645→          </div>
+   646→        ) : liveMatches.length > 0 ? (
+   647→          <ScrollArea className="w-full pb-2">
+   648→            <div className="flex gap-4">
+   649→              {liveMatches.map((match) => (
+   650→                <LiveMatchCard
+   651→                  key={match.id}
+   652→                  match={match}
+   653→                  onSelect={handleViewMatch}
+   654→                />
+   655→              ))}
+   656→            </div>
+   657→            <ScrollBar orientation="horizontal" />
+   658→          </ScrollArea>
+   659→        ) : (
+   660→          <Card className="py-8">
+   661→            <CardContent className="flex flex-col items-center gap-2 text-center">
+   662→              <Radio className="h-8 w-8 text-muted-foreground/50" />
+   663→              <p className="text-sm text-muted-foreground">No live matches right now</p>
+   664→            </CardContent>
+   665→          </Card>
+   666→        )}
+   667→      </motion.div>
+   668→
+   669→      {/* ── Two Column Layout: Upcoming + Recent Results ── */}
+   670→      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+   671→        {/* Upcoming Matches */}
+   672→        <motion.div variants={itemVariants}>
+   673→          <div className="flex items-center gap-2 mb-3">
+   674→            <Calendar className="h-5 w-5 text-primary" />
+   675→            <h2 className="text-lg font-semibold">Upcoming Matches</h2>
+   676→          </div>
+   677→
+   678→          {upcomingLoading ? (
+   679→            <Card className="py-3">
+   680→              <CardContent className="p-4">
+   681→                <TableSkeleton rows={4} />
+   682→              </CardContent>
+   683→            </Card>
+   684→          ) : upcomingMatches.length > 0 ? (
+   685→            <Card className="py-3">
+   686→              <CardContent className="space-y-2 p-3">
+   687→                {upcomingMatches.map((match, idx) => (
+   688→                  <UpcomingMatchRow key={match.id} match={match} index={idx} />
+   689→                ))}
+   690→              </CardContent>
+   691→            </Card>
+   692→          ) : (
+   693→            <Card className="py-8">
+   694→              <CardContent className="flex flex-col items-center gap-2 text-center">
+   695→                <Calendar className="h-8 w-8 text-muted-foreground/50" />
+   696→                <p className="text-sm text-muted-foreground">No upcoming matches scheduled</p>
+   697→              </CardContent>
+   698→            </Card>
+   699→          )}
+   700→        </motion.div>
+   701→
+   702→        {/* Recent Results */}
+   703→        <motion.div variants={itemVariants}>
+   704→          <div className="flex items-center gap-2 mb-3">
+   705→            <TrendingUp className="h-5 w-5 text-primary" />
+   706→            <h2 className="text-lg font-semibold">Recent Results</h2>
+   707→          </div>
+   708→
+   709→          {resultsLoading ? (
+   710→            <div className="space-y-2">
+   711→              {[1, 2, 3].map((i) => (
+   712→                <StatCardSkeleton key={i} />
+   713→              ))}
+   714→            </div>
+   715→          ) : recentResults.length > 0 ? (
+   716→            <motion.div className="space-y-2" variants={containerVariants}>
+   717→              {recentResults.map((match) => (
+   718→                <RecentResultCard key={match.id} match={match} />
+   719→              ))}
+   720→            </motion.div>
+   721→          ) : (
+   722→            <Card className="py-8">
+   723→              <CardContent className="flex flex-col items-center gap-2 text-center">
+   724→                <Trophy className="h-8 w-8 text-muted-foreground/50" />
+   725→                <p className="text-sm text-muted-foreground">No recent results</p>
+   726→              </CardContent>
+   727→            </Card>
+   728→          )}
+   729→        </motion.div>
+   730→      </div>
+   731→
+   732→      {/* ── Two Column: Standings + Leaderboard ── */}
+   733→      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+   734→        {/* Tournament Standings */}
+   735→        <motion.div variants={itemVariants}>
+   736→          <div className="flex items-center justify-between mb-3">
+   737→            <div className="flex items-center gap-2">
+   738→              <Trophy className="h-5 w-5 text-primary" />
+   739→              <h2 className="text-lg font-semibold">Standings</h2>
+   740→              {tournamentName && (
+   741→                <span className="text-xs text-muted-foreground hidden sm:inline">
+   742→                  {tournamentName}
+   743→                </span>
+   744→              )}
+   745→            </div>
+   746→            <Button variant="ghost" size="sm" className="gap-1 text-primary" onClick={handleViewAllStandings}>
+   747→              View All
+   748→              <ChevronRight className="h-4 w-4" />
+   749→            </Button>
+   750→          </div>
+   751→
+   752→          {standingsLoading ? (
+   753→            <Card className="py-3">
+   754→              <CardContent className="p-4">
+   755→                <TableSkeleton rows={3} />
+   756→              </CardContent>
+   757→            </Card>
+   758→          ) : pointsTable.length > 0 ? (
+   759→            <Card className="py-3 overflow-hidden">
+   760→              <Table>
+   761→                <TableHeader>
+   762→                  <TableRow>
+   763→                    <TableHead className="w-10">#</TableHead>
+   764→                    <TableHead>Team</TableHead>
+   765→                    <TableHead className="text-center">M</TableHead>
+   766→                    <TableHead className="text-center hidden sm:table-cell">W</TableHead>
+   767→                    <TableHead className="text-center hidden sm:table-cell">L</TableHead>
+   768→                    <TableHead className="text-center font-bold">Pts</TableHead>
+   769→                    <TableHead className="text-right text-xs hidden md:table-cell">NRR</TableHead>
+   770→                  </TableRow>
+   771→                </TableHeader>
+   772→                <TableBody>
+   773→                  {pointsTable.slice(0, 5).map((row, idx) => (
+   774→                    <TableRow key={row.teamId}>
+   775→                      <TableCell className="font-medium">
+   776→                        <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+   777→                          idx === 0 ? 'bg-amber-500/20 text-amber-600' :
+   778→                          idx === 1 ? 'bg-gray-400/20 text-gray-500' :
+   779→                          idx === 2 ? 'bg-orange-500/20 text-orange-600' :
+   780→                          'bg-muted text-muted-foreground'
+   781→                        }`}>
+   782→                          {idx + 1}
+   783→                        </span>
+   784→                      </TableCell>
+   785→                      <TableCell>
+   786→                        <div className="flex items-center gap-2">
+   787→                          <Avatar className="h-6 w-6">
+   788→                            <AvatarFallback className="text-[9px] font-bold bg-primary/10 text-primary">
+   789→                              {row.shortName || row.teamName.slice(0, 2).toUpperCase()}
+   790→                            </AvatarFallback>
+   791→                          </Avatar>
+   792→                          <span className="font-medium text-sm truncate max-w-[120px]">
+   793→                            {row.shortName || row.teamName}
+   794→                          </span>
+   795→                        </div>
+   796→                      </TableCell>
+   797→                      <TableCell className="text-center text-sm">{row.matches}</TableCell>
+   798→                      <TableCell className="text-center text-sm hidden sm:table-cell">{row.won}</TableCell>
+   799→                      <TableCell className="text-center text-sm hidden sm:table-cell">{row.lost}</TableCell>
+   800→                      <TableCell className="text-center font-bold text-primary">{row.points}</TableCell>
+   801→                      <TableCell className={`text-right text-xs hidden md:table-cell ${
+   802→                        row.nrr > 0 ? 'text-primary' : row.nrr < 0 ? 'text-destructive' : 'text-muted-foreground'
+   803→                      }`}>
+   804→                        {row.nrr > 0 ? '+' : ''}{row.nrr.toFixed(3)}
+   805→                      </TableCell>
+   806→                    </TableRow>
+   807→                  ))}
+   808→                </TableBody>
+   809→              </Table>
+   810→            </Card>
+   811→          ) : (
+   812→            <Card className="py-8">
+   813→              <CardContent className="flex flex-col items-center gap-2 text-center">
+   814→                <Trophy className="h-8 w-8 text-muted-foreground/50" />
+   815→                <p className="text-sm text-muted-foreground">No standings data available</p>
+   816→              </CardContent>
+   817→            </Card>
+   818→          )}
+   819→        </motion.div>
+   820→
+   821→        {/* Player Leaderboard */}
+   822→        <motion.div variants={itemVariants}>
+   823→          <div className="flex items-center gap-2 mb-3">
+   824→            <Flame className="h-5 w-5 text-primary" />
+   825→            <h2 className="text-lg font-semibold">Player Leaderboard</h2>
+   826→          </div>
+   827→
+   828→          {leaderboardLoading ? (
+   829→            <div className="space-y-4">
+   830→              <StatCardSkeleton />
+   831→              <StatCardSkeleton />
+   832→            </div>
+   833→          ) : (
+   834→            <div className="space-y-4">
+   835→              {/* Orange Cap */}
+   836→              <LeaderCard
+   837→                title="Orange Cap"
+   838→                icon={<Crown className="h-4 w-4" />}
+   839→                color="text-amber-500"
+   840→                bgColor="bg-amber-500/10"
+   841→                players={topBatsmen}
+   842→              />
+   843→              {/* Purple Cap */}
+   844→              <LeaderCard
+   845→                title="Purple Cap"
+   846→                icon={<Target className="h-4 w-4" />}
+   847→                color="text-purple-500"
+   848→                bgColor="bg-purple-500/10"
+   849→                players={topBowlers}
+   850→              />
+   851→            </div>
+   852→          )}
+   853→        </motion.div>
+   854→      </div>
+   855→    </motion.div>
+   856→  );
+   857→}
+   858→

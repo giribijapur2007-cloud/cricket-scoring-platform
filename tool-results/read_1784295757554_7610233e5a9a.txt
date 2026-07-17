@@ -1,0 +1,800 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Users,
+     7→  LayoutGrid,
+     8→  List,
+     9→  Search,
+    10→  Plus,
+    11→  MapPin,
+    12→  Trophy,
+    13→  ChevronUp,
+    14→  ChevronDown,
+    15→  Star,
+    16→  Calendar,
+    17→  Eye,
+    18→  X,
+    19→} from 'lucide-react';
+    20→import { Button } from '@/components/ui/button';
+    21→import { Card, CardContent, CardHeader } from '@/components/ui/card';
+    22→import { Badge } from '@/components/ui/badge';
+    23→import { Input } from '@/components/ui/input';
+    24→import { Label } from '@/components/ui/label';
+    25→import { Skeleton } from '@/components/ui/skeleton';
+    26→import { Separator } from '@/components/ui/separator';
+    27→import { ScrollArea } from '@/components/ui/scroll-area';
+    28→import {
+    29→  Dialog,
+    30→  DialogContent,
+    31→  DialogHeader,
+    32→  DialogTitle,
+    33→  DialogTrigger,
+    34→} from '@/components/ui/dialog';
+    35→import {
+    36→  Table,
+    37→  TableBody,
+    38→  TableCell,
+    39→  TableHead,
+    40→  TableHeader,
+    41→  TableRow,
+    42→} from '@/components/ui/table';
+    43→import { useAppStore } from '@/store/app-store';
+    44→import { PLAYER_ROLE_COLORS } from '@/lib/constants';
+    45→import type { Team, TeamPlayer } from '@/lib/types';
+    46→
+    47→// ─── Types ────────────────────────────────────────────────────────────────
+    48→
+    49→interface TeamListItem {
+    50→  id: string;
+    51→  name: string;
+    52→  shortName?: string;
+    53→  logo?: string;
+    54→  jerseyColor?: string;
+    55→  city?: string;
+    56→  country: string;
+    57→  foundedYear?: number;
+    58→  description?: string;
+    59→  playerCount: number;
+    60→}
+    61→
+    62→interface TeamDetailPlayer {
+    63→  id: string;
+    64→  battingOrder?: number;
+    65→  bowlingOrder?: number;
+    66→  role: string;
+    67→  jerseyNumber?: number;
+    68→  profile: {
+    69→    id: string;
+    70→    firstName: string;
+    71→    lastName: string;
+    72→    photo?: string;
+    73→    primaryRole: string;
+    74→    battingStyle: string;
+    75→    bowlingStyle?: string;
+    76→    battingHand?: string;
+    77→    user?: { name: string; avatar?: string };
+    78→  };
+    79→}
+    80→
+    81→interface TeamDetail {
+    82→  id: string;
+    83→  name: string;
+    84→  shortName?: string;
+    85→  jerseyColor?: string;
+    86→  city?: string;
+    87→  country: string;
+    88→  foundedYear?: number;
+    89→  description?: string;
+    90→  captain?: { id: string; name: string } | null;
+    91→  players: TeamDetailPlayer[];
+    92→}
+    93→
+    94→type SortField = 'name' | 'city' | 'players';
+    95→type SortDir = 'asc' | 'desc';
+    96→
+    97→// ─── Helpers ──────────────────────────────────────────────────────────────
+    98→
+    99→function getInitials(name: string): string {
+   100→  return name
+   101→    .split(' ')
+   102→    .map((w) => w[0])
+   103→    .join('')
+   104→    .toUpperCase()
+   105→    .slice(0, 2);
+   106→}
+   107→
+   108→function formatBattingStyle(style: string): string {
+   109→  const s = style.replace(/_/g, ' ').toLowerCase();
+   110→  return s.charAt(0).toUpperCase() + s.slice(1);
+   111→}
+   112→
+   113→function formatBowlingStyle(style?: string, arm?: string): string {
+   114→  if (!style) return '—';
+   115→  let s = style.replace(/_/g, ' ').toLowerCase();
+   116→  if (arm) s = `${arm.toLowerCase()}-${s}`;
+   117→  return s.charAt(0).toUpperCase() + s.slice(1);
+   118→}
+   119→
+   120→function roleBadgeClass(role: string): string {
+   121→  return PLAYER_ROLE_COLORS[role] || 'bg-gray-500/10 text-gray-600';
+   122→}
+   123→
+   124→function roleLabel(role: string): string {
+   125→  const map: Record<string, string> = {
+   126→    BATSMAN: 'Batsman',
+   127→    BOWLER: 'Bowler',
+   128→    ALLROUNDER: 'All-rounder',
+   129→    WICKETKEEPER: 'Wicket-keeper',
+   130→    PLAYER: 'Player',
+   131→  };
+   132→  return map[role] || role;
+   133→}
+   134→
+   135→// ─── Animation variants ──────────────────────────────────────────────────
+   136→
+   137→const containerVariants = {
+   138→  hidden: { opacity: 0 },
+   139→  visible: {
+   140→    opacity: 1,
+   141→    transition: { staggerChildren: 0.06 },
+   142→  },
+   143→};
+   144→
+   145→const itemVariants = {
+   146→  hidden: { opacity: 0, y: 16 },
+   147→  visible: { opacity: 1, y: 0, transition: { duration: 0.35 } },
+   148→};
+   149→
+   150→// ─── Skeleton loaders ────────────────────────────────────────────────────
+   151→
+   152→function TeamsGridSkeleton() {
+   153→  return (
+   154→    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+   155→      {Array.from({ length: 6 }).map((_, i) => (
+   156→        <Card key={i} className="overflow-hidden">
+   157→          <div className="h-2 w-full bg-muted" />
+   158→          <CardContent className="p-4 space-y-3">
+   159→            <div className="flex items-center gap-3">
+   160→              <Skeleton className="h-12 w-12 rounded-full" />
+   161→              <div className="space-y-2 flex-1">
+   162→                <Skeleton className="h-5 w-3/4" />
+   163→                <Skeleton className="h-3 w-1/2" />
+   164→              </div>
+   165→            </div>
+   166→            <Skeleton className="h-3 w-1/3" />
+   167→            <Skeleton className="h-3 w-full" />
+   168→            <div className="flex justify-end">
+   169→              <Skeleton className="h-8 w-16" />
+   170→            </div>
+   171→          </CardContent>
+   172→        </Card>
+   173→      ))}
+   174→    </div>
+   175→  );
+   176→}
+   177→
+   178→function TeamDetailSkeleton() {
+   179→  return (
+   180→    <div className="space-y-4">
+   181→      <div className="flex items-center gap-4">
+   182→        <Skeleton className="h-16 w-16 rounded-full" />
+   183→        <div className="space-y-2">
+   184→          <Skeleton className="h-7 w-48" />
+   185→          <Skeleton className="h-4 w-32" />
+   186→        </div>
+   187→      </div>
+   188→      <Skeleton className="h-4 w-full" />
+   189→      <Skeleton className="h-4 w-2/3" />
+   190→      <Separator className="my-4" />
+   191→      {Array.from({ length: 6 }).map((_, i) => (
+   192→        <div key={i} className="flex gap-4 items-center py-2">
+   193→          <Skeleton className="h-4 w-6" />
+   194→          <Skeleton className="h-8 w-8 rounded-full" />
+   195→          <Skeleton className="h-4 w-36" />
+   196→          <Skeleton className="h-5 w-20 ml-auto" />
+   197→        </div>
+   198→      ))}
+   199→    </div>
+   200→  );
+   201→}
+   202→
+   203→// ─── Create Team Dialog ──────────────────────────────────────────────────
+   204→
+   205→function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+   206→  const [form, setForm] = useState({
+   207→    name: '',
+   208→    shortName: '',
+   209→    city: '',
+   210→    country: 'India',
+   211→    jerseyColor: '#059669',
+   212→    description: '',
+   213→  });
+   214→
+   215→  const update = (key: string, val: string) => setForm((prev) => ({ ...prev, [key]: val }));
+   216→
+   217→  return (
+   218→    <Dialog open={open} onOpenChange={onOpenChange}>
+   219→      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+   220→        <DialogHeader>
+   221→          <DialogTitle className="flex items-center gap-2">
+   222→            <Plus className="h-5 w-5 text-primary" />
+   223→            Create New Team
+   224→          </DialogTitle>
+   225→        </DialogHeader>
+   226→        <div className="space-y-4 pt-2">
+   227→          <div className="space-y-2">
+   228→            <Label htmlFor="team-name">Team Name *</Label>
+   229→            <Input
+   230→              id="team-name"
+   231→              placeholder="e.g. Mumbai Titans"
+   232→              value={form.name}
+   233→              onChange={(e) => update('name', e.target.value)}
+   234→            />
+   235→          </div>
+   236→          <div className="space-y-2">
+   237→            <Label htmlFor="team-short">Short Name</Label>
+   238→            <Input
+   239→              id="team-short"
+   240→              placeholder="e.g. MT"
+   241→              maxLength={3}
+   242→              value={form.shortName}
+   243→              onChange={(e) => update('shortName', e.target.value)}
+   244→            />
+   245→          </div>
+   246→          <div className="grid grid-cols-2 gap-3">
+   247→            <div className="space-y-2">
+   248→              <Label htmlFor="team-city">City</Label>
+   249→              <Input
+   250→                id="team-city"
+   251→                placeholder="e.g. Mumbai"
+   252→                value={form.city}
+   253→                onChange={(e) => update('city', e.target.value)}
+   254→              />
+   255→            </div>
+   256→            <div className="space-y-2">
+   257→              <Label htmlFor="team-country">Country</Label>
+   258→              <Input
+   259→                id="team-country"
+   260→                placeholder="e.g. India"
+   261→                value={form.country}
+   262→                onChange={(e) => update('country', e.target.value)}
+   263→              />
+   264→            </div>
+   265→          </div>
+   266→          <div className="space-y-2">
+   267→            <Label htmlFor="team-color">Jersey Color</Label>
+   268→            <div className="flex items-center gap-3">
+   269→              <input
+   270→                type="color"
+   271→                id="team-color"
+   272→                value={form.jerseyColor}
+   273→                onChange={(e) => update('jerseyColor', e.target.value)}
+   274→                className="h-10 w-10 rounded cursor-pointer border border-border"
+   275→              />
+   276→              <Input
+   277→                placeholder="#059669"
+   278→                value={form.jerseyColor}
+   279→                onChange={(e) => update('jerseyColor', e.target.value)}
+   280→                className="flex-1"
+   281→              />
+   282→            </div>
+   283→          </div>
+   284→          <div className="space-y-2">
+   285→            <Label htmlFor="team-desc">Description</Label>
+   286→            <textarea
+   287→              id="team-desc"
+   288→              placeholder="Brief description of the team..."
+   289→              rows={3}
+   290→              value={form.description}
+   291→              onChange={(e) => update('description', e.target.value)}
+   292→              className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-none"
+   293→            />
+   294→          </div>
+   295→          <Button className="w-full" disabled={!form.name.trim()}>
+   296→            <Plus className="h-4 w-4 mr-2" />
+   297→            Create Team
+   298→          </Button>
+   299→        </div>
+   300→      </DialogContent>
+   301→    </Dialog>
+   302→  );
+   303→}
+   304→
+   305→// ─── Team Detail Dialog ──────────────────────────────────────────────────
+   306→
+   307→function TeamDetailDialog({
+   308→  teamId,
+   309→  open,
+   310→  onOpenChange,
+   311→}: {
+   312→  teamId: string | null;
+   313→  open: boolean;
+   314→  onOpenChange: (o: boolean) => void;
+   315→}) {
+   316→  const [team, setTeam] = useState<TeamDetail | null>(null);
+   317→  const [loading, setLoading] = useState(false);
+   318→
+   319→  useEffect(() => {
+   320→    if (!teamId || !open) return;
+   321→    setLoading(true);
+   322→    fetch(`/api/teams/${teamId}`)
+   323→      .then((r) => r.json())
+   324→      .then((data) => {
+   325→        setTeam(data.team || null);
+   326→        setLoading(false);
+   327→      })
+   328→      .catch(() => setLoading(false));
+   329→  }, [teamId, open]);
+   330→
+   331→  const winPct = 62;
+   332→  const totalMatches = 18;
+   333→
+   334→  return (
+   335→    <Dialog open={open} onOpenChange={onOpenChange}>
+   336→      <DialogContent className="sm:max-w-2xl max-h-[85vh]">
+   337→        <ScrollArea className="max-h-[80vh] pr-2">
+   338→          {loading && <TeamDetailSkeleton />}
+   339→          {!loading && team && (
+   340→            <div className="space-y-5 p-1">
+   341→              {/* Header */}
+   342→              <div className="flex items-start gap-4">
+   343→                <div
+   344→                  className="h-16 w-16 rounded-full flex items-center justify-center text-white text-xl font-bold shrink-0"
+   345→                  style={{ backgroundColor: team.jerseyColor || '#059669' }}
+   346→                >
+   347→                  {getInitials(team.name)}
+   348→                </div>
+   349→                <div className="flex-1 min-w-0">
+   350→                  <h2 className="text-xl font-bold">{team.name}</h2>
+   351→                  {team.shortName && (
+   352→                    <p className="text-sm text-muted-foreground">{team.shortName}</p>
+   353→                  )}
+   354→                  <div className="flex flex-wrap gap-2 mt-1.5">
+   355→                    {team.city && (
+   356→                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+   357→                        <MapPin className="h-3 w-3" />
+   358→                        {team.city}, {team.country}
+   359→                      </span>
+   360→                    )}
+   361→                    {team.foundedYear && (
+   362→                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+   363→                        <Calendar className="h-3 w-3" />
+   364→                        Est. {team.foundedYear}
+   365→                      </span>
+   366→                    )}
+   367→                  </div>
+   368→                </div>
+   369→              </div>
+   370→
+   371→              {team.description && (
+   372→                <p className="text-sm text-muted-foreground">{team.description}</p>
+   373→              )}
+   374→
+   375→              {/* Mock Stats */}
+   376→              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   377→                <Card className="p-3 text-center">
+   378→                  <p className="text-2xl font-bold text-primary">{totalMatches}</p>
+   379→                  <p className="text-xs text-muted-foreground">Matches</p>
+   380→                </Card>
+   381→                <Card className="p-3 text-center">
+   382→                  <p className="text-2xl font-bold text-emerald-500">{winPct}%</p>
+   383→                  <p className="text-xs text-muted-foreground">Win Rate</p>
+   384→                </Card>
+   385→                <Card className="p-3 text-center">
+   386→                  <p className="text-2xl font-bold">{team.players.length}</p>
+   387→                  <p className="text-xs text-muted-foreground">Squad Size</p>
+   388→                </Card>
+   389→                <Card className="p-3 text-center">
+   390→                  <p className="text-2xl font-bold">
+   391→                    {team.captain ? team.captain.name.split(' ')[0] : '—'}
+   392→                  </p>
+   393→                  <p className="text-xs text-muted-foreground">Captain</p>
+   394→                </Card>
+   395→              </div>
+   396→
+   397→              <Separator />
+   398→
+   399→              {/* Player Roster */}
+   400→              <div>
+   401→                <h3 className="font-semibold mb-3">Player Roster</h3>
+   402→                {team.players.length === 0 ? (
+   403→                  <p className="text-sm text-muted-foreground text-center py-6">
+   404→                    No players in this team yet.
+   405→                  </p>
+   406→                ) : (
+   407→                  <div className="rounded-lg border overflow-hidden">
+   408→                    <Table>
+   409→                      <TableHeader>
+   410→                        <TableRow className="bg-muted/50">
+   411→                          <TableHead className="w-10 text-center">#</TableHead>
+   412→                          <TableHead>Player</TableHead>
+   413→                          <TableHead className="hidden sm:table-cell">Role</TableHead>
+   414→                          <TableHead className="hidden md:table-cell">Batting</TableHead>
+   415→                          <TableHead className="hidden md:table-cell">Bowling</TableHead>
+   416→                        </TableRow>
+   417→                      </TableHeader>
+   418→                      <TableBody>
+   419→                        {team.players.map((tp, idx) => (
+   420→                          <TableRow key={tp.id} className="hover:bg-muted/30">
+   421→                            <TableCell className="text-center text-muted-foreground text-sm">
+   422→                              {tp.battingOrder || idx + 1}
+   423→                            </TableCell>
+   424→                            <TableCell>
+   425→                              <div className="flex items-center gap-2">
+   426→                                <div
+   427→                                  className="h-7 w-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+   428→                                  style={{ backgroundColor: team.jerseyColor || '#059669' }}
+   429→                                >
+   430→                                  {getInitials(tp.profile.firstName + ' ' + tp.profile.lastName)}
+   431→                                </div>
+   432→                                <div className="min-w-0">
+   433→                                  <span className="text-sm font-medium truncate block">
+   434→                                    {tp.profile.firstName} {tp.profile.lastName}
+   435→                                  </span>
+   436→                                  {tp.jerseyNumber && (
+   437→                                    <span className="text-[10px] text-muted-foreground">
+   438→                                      #{tp.jerseyNumber}
+   439→                                    </span>
+   440→                                  )}
+   441→                                </div>
+   442→                                {team.captain && team.captain.id === tp.profile.user?.id && (
+   443→                                  <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500 shrink-0" />
+   444→                                )}
+   445→                              </div>
+   446→                            </TableCell>
+   447→                            <TableCell className="hidden sm:table-cell">
+   448→                              <Badge variant="secondary" className={roleBadgeClass(tp.profile.primaryRole)}>
+   449→                                {roleLabel(tp.profile.primaryRole)}
+   450→                              </Badge>
+   451→                            </TableCell>
+   452→                            <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+   453→                              {formatBowlingStyle(tp.profile.battingStyle, tp.profile.battingHand)}
+   454→                            </TableCell>
+   455→                            <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+   456→                              {formatBowlingStyle(tp.profile.bowlingStyle, tp.profile.battingArm || undefined)}
+   457→                            </TableCell>
+   458→                          </TableRow>
+   459→                        ))}
+   460→                      </TableBody>
+   461→                    </Table>
+   462→                  </div>
+   463→                )}
+   464→              </div>
+   465→            </div>
+   466→          )}
+   467→          {!loading && !team && (
+   468→            <div className="text-center py-10 text-muted-foreground">Team not found.</div>
+   469→          )}
+   470→        </ScrollArea>
+   471→      </DialogContent>
+   472→    </Dialog>
+   473→  );
+   474→}
+   475→
+   476→// ─── Team Card (Grid View) ───────────────────────────────────────────────
+   477→
+   478→function TeamCard({
+   479→  team,
+   480→  onSelect,
+   481→}: {
+   482→  team: TeamListItem;
+   483→  onSelect: (id: string) => void;
+   484→}) {
+   485→  return (
+   486→    <motion.div variants={itemVariants}>
+   487→      <Card className="overflow-hidden group hover:shadow-lg transition-shadow duration-300 cursor-pointer h-full">
+   488→        {/* Color accent bar */}
+   489→        <div className="h-2 w-full" style={{ backgroundColor: team.jerseyColor || '#059669' }} />
+   490→        <CardContent className="p-4 space-y-3">
+   491→          <div className="flex items-start gap-3">
+   492→            <div
+   493→              className="h-12 w-12 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0 shadow-sm"
+   494→              style={{ backgroundColor: team.jerseyColor || '#059669' }}
+   495→            >
+   496→              {getInitials(team.name)}
+   497→            </div>
+   498→            <div className="min-w-0 flex-1">
+   499→              <h3 className="font-semibold text-base truncate group-hover:text-primary transition-colors">
+   500→                {team.name}
+   501→              </h3>
+   502→              {team.shortName && (
+   503→                <p className="text-xs text-muted-foreground">{team.shortName}</p>
+   504→              )}
+   505→            </div>
+   506→          </div>
+   507→
+   508→          <div className="space-y-1.5">
+   509→            {team.city && (
+   510→              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+   511→                <MapPin className="h-3 w-3 shrink-0" />
+   512→                {team.city}, {team.country}
+   513→              </p>
+   514→            )}
+   515→            <div className="flex items-center gap-2">
+   516→              <Badge variant="secondary" className="text-xs">
+   517→                <Users className="h-3 w-3 mr-1" />
+   518→                {team.playerCount} {team.playerCount === 1 ? 'player' : 'players'}
+   519→              </Badge>
+   520→            </div>
+   521→          </div>
+   522→
+   523→          {team.description && (
+   524→            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+   525→              {team.description}
+   526→            </p>
+   527→          )}
+   528→
+   529→          <div className="flex justify-end pt-1">
+   530→            <Button size="sm" variant="outline" onClick={() => onSelect(team.id)} className="gap-1.5 text-xs">
+   531→              <Eye className="h-3.5 w-3.5" />
+   532→              View
+   533→            </Button>
+   534→          </div>
+   535→        </CardContent>
+   536→      </Card>
+   537→    </motion.div>
+   538→  );
+   539→}
+   540→
+   541→// ─── Main Teams View ─────────────────────────────────────────────────────
+   542→
+   543→export default function TeamsView() {
+   544→  const { selectedTeamId, setSelectedTeamId } = useAppStore();
+   545→  const [teams, setTeams] = useState<TeamListItem[]>([]);
+   546→  const [loading, setLoading] = useState(true);
+   547→  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+   548→  const [search, setSearch] = useState('');
+   549→  const [sortField, setSortField] = useState<SortField>('name');
+   550→  const [sortDir, setSortDir] = useState<SortDir>('asc');
+   551→  const [createOpen, setCreateOpen] = useState(false);
+   552→  const [detailOpen, setDetailOpen] = useState(false);
+   553→
+   554→  const fetchTeams = useCallback(async () => {
+   555→    setLoading(true);
+   556→    try {
+   557→      const res = await fetch('/api/teams');
+   558→      const data = await res.json();
+   559→      setTeams(data.teams || []);
+   560→    } catch {
+   561→      setTeams([]);
+   562→    }
+   563→    setLoading(false);
+   564→  }, []);
+   565→
+   566→  useEffect(() => {
+   567→    fetchTeams();
+   568→  }, [fetchTeams]);
+   569→
+   570→  // Detail dialog open/close
+   571→  useEffect(() => {
+   572→    if (selectedTeamId) {
+   573→      setDetailOpen(true);
+   574→    }
+   575→  }, [selectedTeamId]);
+   576→
+   577→  const handleSelectTeam = (id: string) => {
+   578→    setSelectedTeamId(id);
+   579→  };
+   580→
+   581→  const handleDetailOpenChange = (open: boolean) => {
+   582→    setDetailOpen(open);
+   583→    if (!open) setSelectedTeamId(null);
+   584→  };
+   585→
+   586→  const handleSort = (field: SortField) => {
+   587→    if (sortField === field) {
+   588→      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+   589→    } else {
+   590→      setSortField(field);
+   591→      setSortDir('asc');
+   592→    }
+   593→  };
+   594→
+   595→  const SortIcon = ({ field }: { field: SortField }) => {
+   596→    if (sortField !== field) return <ChevronUp className="h-3 w-3 text-muted-foreground/40" />;
+   597→    return sortDir === 'asc' ? (
+   598→      <ChevronUp className="h-3 w-3 text-primary" />
+   599→    ) : (
+   600→      <ChevronDown className="h-3 w-3 text-primary" />
+   601→    );
+   602→  };
+   603→
+   604→  // Filter + sort
+   605→  const filteredTeams = teams
+   606→    .filter((t) => {
+   607→      if (!search) return true;
+   608→      const q = search.toLowerCase();
+   609→      return (
+   610→        t.name.toLowerCase().includes(q) ||
+   611→        (t.shortName || '').toLowerCase().includes(q) ||
+   612→        (t.city || '').toLowerCase().includes(q)
+   613→      );
+   614→    })
+   615→    .sort((a, b) => {
+   616→      const dir = sortDir === 'asc' ? 1 : -1;
+   617→      if (sortField === 'name') return a.name.localeCompare(b.name) * dir;
+   618→      if (sortField === 'city') return (a.city || '').localeCompare(b.city || '') * dir;
+   619→      if (sortField === 'players') return (a.playerCount - b.playerCount) * dir;
+   620→      return 0;
+   621→    });
+   622→
+   623→  return (
+   624→    <div className="p-4 md:p-6 space-y-5">
+   625→      {/* Header */}
+   626→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+   627→        <div>
+   628→          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+   629→            <Users className="h-6 w-6 text-primary" />
+   630→            Teams
+   631→          </h1>
+   632→          <p className="text-sm text-muted-foreground mt-0.5">
+   633→            Manage and browse cricket teams
+   634→          </p>
+   635→        </div>
+   636→        <Button onClick={() => setCreateOpen(true)} className="gap-2 w-full sm:w-auto">
+   637→          <Plus className="h-4 w-4" />
+   638→          Create Team
+   639→        </Button>
+   640→      </div>
+   641→
+   642→      {/* Toolbar */}
+   643→      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+   644→        <div className="relative flex-1">
+   645→          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+   646→          <Input
+   647→            placeholder="Search teams..."
+   648→            value={search}
+   649→            onChange={(e) => setSearch(e.target.value)}
+   650→            className="pl-9"
+   651→          />
+   652→        </div>
+   653→        <div className="flex items-center gap-1 rounded-lg border bg-card p-1">
+   654→          <Button
+   655→            variant={viewMode === 'grid' ? 'default' : 'ghost'}
+   656→            size="sm"
+   657→            onClick={() => setViewMode('grid')}
+   658→            className="gap-1.5 px-3"
+   659→          >
+   660→            <LayoutGrid className="h-3.5 w-3.5" />
+   661→            <span className="hidden sm:inline text-xs">Grid</span>
+   662→          </Button>
+   663→          <Button
+   664→            variant={viewMode === 'list' ? 'default' : 'ghost'}
+   665→            size="sm"
+   666→            onClick={() => setViewMode('list')}
+   667→            className="gap-1.5 px-3"
+   668→          >
+   669→            <List className="h-3.5 w-3.5" />
+   670→            <span className="hidden sm:inline text-xs">List</span>
+   671→          </Button>
+   672→        </div>
+   673→      </div>
+   674→
+   675→      {/* Content */}
+   676→      {loading && <TeamsGridSkeleton />}
+   677→
+   678→      {!loading && filteredTeams.length === 0 && (
+   679→        <motion.div
+   680→          className="text-center py-16 text-muted-foreground"
+   681→          initial={{ opacity: 0 }}
+   682→          animate={{ opacity: 1 }}
+   683→        >
+   684→          <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
+   685→          <p className="text-sm">
+   686→            {search ? 'No teams match your search.' : 'No teams found.'}
+   687→          </p>
+   688→        </motion.div>
+   689→      )}
+   690→
+   691→      {!loading && viewMode === 'grid' && (
+   692→        <motion.div
+   693→          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+   694→          variants={containerVariants}
+   695→          initial="hidden"
+   696→          animate="visible"
+   697→        >
+   698→          {filteredTeams.map((team) => (
+   699→            <TeamCard key={team.id} team={team} onSelect={handleSelectTeam} />
+   700→          ))}
+   701→        </motion.div>
+   702→      )}
+   703→
+   704→      {!loading && viewMode === 'list' && (
+   705→        <motion.div
+   706→          variants={containerVariants}
+   707→          initial="hidden"
+   708→          animate="visible"
+   709→          className="rounded-lg border overflow-hidden"
+   710→        >
+   711→          <Table>
+   712→            <TableHeader>
+   713→              <TableRow className="bg-muted/50 hover:bg-muted/50">
+   714→                <TableHead
+   715→                  className="cursor-pointer select-none"
+   716→                  onClick={() => handleSort('name')}
+   717→                >
+   718→                  <div className="flex items-center gap-1">
+   719→                    Team
+   720→                    <SortIcon field="name" />
+   721→                  </div>
+   722→                </TableHead>
+   723→                <TableHead
+   724→                  className="hidden sm:table-cell cursor-pointer select-none"
+   725→                  onClick={() => handleSort('city')}
+   726→                >
+   727→                  <div className="flex items-center gap-1">
+   728→                    City
+   729→                    <SortIcon field="city" />
+   730→                  </div>
+   731→                </TableHead>
+   732→                <TableHead
+   733→                  className="cursor-pointer select-none text-center"
+   734→                  onClick={() => handleSort('players')}
+   735→                >
+   736→                  <div className="flex items-center gap-1 justify-center">
+   737→                    Players
+   738→                    <SortIcon field="players" />
+   739→                  </div>
+   740→                </TableHead>
+   741→                <TableHead className="text-right">Actions</TableHead>
+   742→              </TableRow>
+   743→            </TableHeader>
+   744→            <TableBody>
+   745→              {filteredTeams.map((team) => (
+   746→                <TableRow key={team.id} className="hover:bg-muted/30">
+   747→                  <TableCell>
+   748→                    <div className="flex items-center gap-3">
+   749→                      <div
+   750→                        className="h-8 w-8 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+   751→                        style={{ backgroundColor: team.jerseyColor || '#059669' }}
+   752→                      >
+   753→                        {getInitials(team.name)}
+   754→                      </div>
+   755→                      <div>
+   756→                        <span className="font-medium text-sm">{team.name}</span>
+   757→                        {team.shortName && (
+   758→                          <span className="text-xs text-muted-foreground ml-2">
+   759→                            {team.shortName}
+   760→                          </span>
+   761→                        )}
+   762→                      </div>
+   763→                    </div>
+   764→                  </TableCell>
+   765→                  <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">
+   766→                    {team.city || '—'}
+   767→                  </TableCell>
+   768→                  <TableCell className="text-center">
+   769→                    <Badge variant="secondary" className="text-xs">
+   770→                      {team.playerCount}
+   771→                    </Badge>
+   772→                  </TableCell>
+   773→                  <TableCell className="text-right">
+   774→                    <Button
+   775→                      size="sm"
+   776→                      variant="ghost"
+   777→                      onClick={() => handleSelectTeam(team.id)}
+   778→                      className="text-xs"
+   779→                    >
+   780→                      <Eye className="h-3.5 w-3.5 mr-1" />
+   781→                      View
+   782→                    </Button>
+   783→                  </TableCell>
+   784→                </TableRow>
+   785→              ))}
+   786→            </TableBody>
+   787→          </Table>
+   788→        </motion.div>
+   789→      )}
+   790→
+   791→      {/* Dialogs */}
+   792→      <TeamDetailDialog
+   793→        teamId={selectedTeamId}
+   794→        open={detailOpen}
+   795→        onOpenChange={handleDetailOpenChange}
+   796→      />
+   797→      <CreateTeamDialog open={createOpen} onOpenChange={setCreateOpen} />
+   798→    </div>
+   799→  );
+   800→}
