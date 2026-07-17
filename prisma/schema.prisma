@@ -1,0 +1,756 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ========================
+// ENUMS (as String constants)
+// ========================
+
+// ========================
+// USER & AUTH
+// ========================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String?
+  name          String
+  phone         String?   @unique
+  avatar        String?
+  role          String    @default("VIEWER") // ADMIN, ASSOCIATION_ADMIN, TOURNAMENT_ORGANIZER, CLUB, TEAM_OWNER, CAPTAIN, SCORER, PLAYER, UMPIRE, VIEWER, GUEST
+  isVerified    Boolean   @default(false)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  playerProfile       PlayerProfile?
+  ownedTeams          TeamOwner[]
+  captainedTeams      TeamCaptain[]
+  scoredMatches       BallByBall[]
+  comments            Comment[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  subscriptions       Subscription[]
+  socialFollowers     SocialFollow?        @relation("Follower")
+  socialFollowing     SocialFollow?        @relation("Following")
+  achievements        UserAchievement[]
+
+  @@index([role])
+  @@index([email])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("sessions")
+}
+
+model OTPVerification {
+  id        String   @id @default(cuid())
+  userId    String?
+  phone     String?
+  email     String?
+  otp       String
+  purpose   String   // LOGIN, SIGNUP, RESET_PASSWORD, VERIFY_EMAIL, VERIFY_PHONE
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("otp_verifications")
+}
+
+// ========================
+// TEAM
+// ========================
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  shortName   String?
+  logo        String?
+  jerseyColor String?
+  city        String?
+  country     String   @default("India")
+  foundedYear Int?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  owners     TeamOwner[]
+  captains   TeamCaptain[]
+  players    TeamPlayer[]
+  homeMatches Match[]       @relation("HomeTeam")
+  awayMatches Match[]       @relation("AwayTeam")
+  tournamentTeams TournamentTeam[]
+
+  @@index([name])
+  @@index([city])
+  @@map("teams")
+}
+
+model TeamOwner {
+  id        String   @id @default(cuid())
+  userId    String
+  teamId    String
+  role      String   @default("OWNER") // OWNER, MANAGER, COACH
+  joinedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teamId])
+  @@map("team_owners")
+}
+
+model TeamCaptain {
+  id        String   @id @default(cuid())
+  userId    String
+  teamId    String
+  isVice    Boolean  @default(false)
+  season    String?
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teamId, season])
+  @@map("team_captains")
+}
+
+model TeamPlayer {
+  id           String   @id @default(cuid())
+  teamId       String
+  playerId     String
+  battingOrder Int?
+  bowlingOrder Int?
+  role         String   @default("PLAYER") // PLAYER, WICKETKEEPER, ALLROUNDER
+  jerseyNumber Int?
+  joinedAt     DateTime @default(now())
+  leftAt       DateTime?
+
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, playerId])
+  @@index([teamId])
+  @@map("team_players")
+}
+
+// ========================
+// PLAYER
+// ========================
+
+model PlayerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  firstName       String
+  lastName        String
+  dateOfBirth     DateTime?
+  gender          String   @default("MALE")
+  photo           String?
+  battingStyle    String   @default("RIGHT_HAND") // RIGHT_HAND, LEFT_HAND
+  bowlingStyle    String?  // FAST, MEDIUM, SPIN, LEFT_ARM_FAST, LEFT_ARM_SPIN, LEG_SPIN, OFF_SPIN
+  bowlingArm      String?  // RIGHT, LEFT
+  primaryRole     String   @default("BATSMAN") // BATSMAN, BOWLER, ALLROUNDER, WICKETKEEPER
+  battingHand     String   @default("RIGHT")
+  height          Float?
+  weight          Float?
+  bio             String?
+  rank            Int?
+  followersCount  Int      @default(0)
+  followingCount  Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teams    TeamPlayer[]
+  batting  BattingInnings[]
+  bowling  BowlingInnings[]
+  awards   Award[]
+
+  @@index([lastName])
+  @@index([primaryRole])
+  @@map("player_profiles")
+}
+
+model UserAchievement {
+  id          String   @id @default(cuid())
+  userId      String
+  badge       String
+  title       String
+  description String?
+  icon        String?
+  earnedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_achievements")
+}
+
+// ========================
+// GROUND
+// ========================
+
+model Ground {
+  id           String   @id @default(cuid())
+  name         String
+  city         String
+  state        String?
+  country      String   @default("India")
+  latitude     Float?
+  longitude    Float?
+  address      String?
+  pitchType    String   @default("TURF") // TURF, ARTIFICIAL, MATTING, CONCRETE
+  boundarySize Int?     // in meters
+  capacity     Int?
+  hasFloodlights Boolean @default(false)
+  hasIndoor    Boolean  @default(false)
+  photos       String?  // JSON array of photo URLs
+  amenities    String?  // JSON object
+  description  String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  matches Match[]
+
+  @@index([city])
+  @@index([name])
+  @@map("grounds")
+}
+
+model GroundBooking {
+  id        String   @id @default(cuid())
+  groundId  String
+  userId    String
+  date      DateTime
+  startTime DateTime
+  endTime   DateTime
+  status    String   @default("PENDING") // PENDING, CONFIRMED, CANCELLED, COMPLETED
+  amount    Float?
+  createdAt DateTime @default(now())
+
+  ground Ground @relation(fields: [groundId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([groundId, date])
+  @@map("ground_bookings")
+}
+
+// ========================
+// TOURNAMENT
+// ========================
+
+model Tournament {
+  id              String   @id @default(cuid())
+  name            String
+  shortName       String?
+  logo            String?
+  description     String?
+  format          String   @default("LEAGUE") // LEAGUE, KNOCKOUT, ROUND_ROBIN, SUPER_LEAGUE, DOUBLE_ELIMINATION
+  sport           String   @default("CRICKET")
+  ballType        String   @default("LEATHER") // LEATHER, TENNIS, TAPE
+  oversPerInnings Int      @default(20)
+  maxOversPerBowler Int?
+  teamSize        Int      @default(11)
+  startDate       DateTime
+  endDate         DateTime?
+  city            String?
+  country         String   @default("India")
+  groundId        String?
+  status          String   @default("UPCOMING") // UPCOMING, LIVE, COMPLETED, CANCELLED
+  ownerId         String
+  prizePool       Float?
+  rules           String?  // JSON object with tournament rules
+  isPublished     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner         User             @relation(fields: [ownerId], references: [id])
+  ground        Ground?          @relation(fields: [groundId], references: [id])
+  teams         TournamentTeam[]
+  matches       Match[]
+  groups        TournamentGroup[]
+  awards        Award[]
+  statistics    TournamentStatistic[]
+
+  @@index([status])
+  @@index([startDate])
+  @@index([ownerId])
+  @@map("tournaments")
+}
+
+model TournamentTeam {
+  id           String   @id @default(cuid())
+  tournamentId String
+  teamId       String
+  groupId      String?
+  seed         Int?
+  status       String   @default("CONFIRMED") // CONFIRMED, PENDING, ELIMINATED
+  joinedAt     DateTime @default(now())
+
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  group      TournamentGroup? @relation(fields: [groupId], references: [id])
+
+  @@unique([tournamentId, teamId])
+  @@index([tournamentId])
+  @@map("tournament_teams")
+}
+
+model TournamentGroup {
+  id           String   @id @default(cuid())
+  tournamentId String
+  name         String   // "A", "B", "C"
+  description  String?
+
+  tournament Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  teams     TournamentTeam[]
+
+  @@unique([tournamentId, name])
+  @@map("tournament_groups")
+}
+
+// ========================
+// MATCH
+// ========================
+
+model Match {
+  id                String    @id @default(cuid())
+  tournamentId      String?
+  groupId           String?
+  round             String?   // "GROUP", "QUARTER_FINAL", "SEMI_FINAL", "FINAL", "SUPER_OVER"
+  matchNumber       Int?
+  homeTeamId        String
+  awayTeamId        String
+  groundId          String?
+  scheduledDate     DateTime
+  scheduledTime     DateTime?
+  oversPerInnings   Int       @default(20)
+  maxOversPerBowler Int?
+  ballType          String    @default("LEATHER")
+  status            String    @default("SCHEDULED") // SCHEDULED, LIVE, COMPLETED, ABANDONED, NO_RESULT, TIED, RAIN_DELAY
+  result            String?   // HOME_WIN, AWAY_WIN, TIE, NO_RESULT, DL_METHOD, ABANDONED
+  resultDescription String?
+  winnerId          String?
+  manOfTheMatch     String?
+  homeScore         Int       @default(0)
+  homeWickets       Int       @default(0)
+  homeOvers         Float     @default(0)
+  awayScore         Int       @default(0)
+  awayWickets       Int       @default(0)
+  awayOvers         Float     @default(0)
+  dlTarget          Int?
+  dlRevisedOvers    Float?
+  tossWinnerId      String?
+  tossDecision      String?   // BAT, BOWL
+  homePlayXI        String?   // JSON array of player IDs
+  awayPlayXI        String?   // JSON array of player IDs
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tournament     Tournament?      @relation(fields: [tournamentId], references: [id])
+  group          TournamentGroup? @relation(fields: [groupId], references: [id])
+  homeTeam       Team             @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam       Team             @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  ground         Ground?          @relation(fields: [groundId], references: [id])
+  winner         Team?            @relation("Winner", fields: [winnerId], references: [id])
+  tossWinner     Team?            @relation("TossWinner", fields: [tossWinnerId], references: [id])
+  innings        Innings[]
+  balls          BallByBall[]
+  commentary     Commentary[]
+  awards         Award[]
+
+  @@index([tournamentId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+  @@map("matches")
+}
+
+// ========================
+// INNINGS
+// ========================
+
+model Innings {
+  id          String   @id @default(cuid())
+  matchId     String
+  teamId      String
+  battingTeamId String
+  bowlingTeamId String
+  inningsNumber Int     @default(1)
+  runs        Int      @default(0)
+  wickets     Int      @default(0)
+  overs       Float    @default(0)
+  balls       Int      @default(0)
+  extras      Int      @default(0)
+  wides       Int      @default(0)
+  noBalls     Int      @default(0)
+  byes        Int      @default(0)
+  legByes     Int      @default(0)
+  penaltyRuns Int      @default(0)
+  target      Int?
+  isCompleted Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  match        Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  battingTeam  Team             @relation("InningsBatting", fields: [battingTeamId], references: [id])
+  bowlingTeam  Team             @relation("InningsBowling", fields: [bowlingTeamId], references: [id])
+  batting      BattingInnings[]
+  bowling      BowlingInnings[]
+  partnerships Partnership[]
+  fow          FallOfWicket[]
+
+  @@index([matchId])
+  @@index([battingTeamId])
+  @@map("innings")
+}
+
+// ========================
+// BALL BY BALL
+// ========================
+
+model BallByBall {
+  id            String   @id @default(cuid())
+  matchId       String
+  inningsId     String
+  overNumber    Int
+  ballNumber    Int
+  totalBallNumber Int
+  strikerId     String?
+  nonStrikerId  String?
+  bowlerId      String?
+  deliveryType  String   @default("NORMAL") // NORMAL, WIDE, NO_BALL, WIDE_NO_BALL, BYE, LEG_BYE, DEAD_BALL, FREE_HIT
+  runsScored    Int      @default(0)
+  isFour        Boolean  @default(false)
+  isSix         Boolean  @default(false)
+  isWicket      Boolean  @default(false)
+  wicketType    String?  // BOWLED, CAUGHT, LBW, RUN_OUT, STUMPED, HIT_WICKET, CAUGHT_AND_BOWLED, RETIRED_HURT, RETIRED_OUT, TIMED_OUT, OBSTRUCTING_FIELD, HANDLED_BALL, MANKAD
+  wicketBatsmanId String?
+  wicketFielderId String?
+  wicketKeeperId  String?
+  extraRuns     Int      @default(0)
+  byeRuns       Int      @default(0)
+  legByeRuns    Int      @default(0)
+  wideRuns      Int      @default(0)
+  noBallRuns    Int      @default(0)
+  penaltyRuns   Int      @default(0)
+  isFreeHit     Boolean  @default(false)
+  isReview      Boolean  @default(false)
+  reviewResult  String?  // UPHOLD, OVERTURN, INCONCLUSIVE
+  reviewTeamId  String?
+  scorerId      String?
+  commentary    String?
+  timestamp     DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  scorer  User?   @relation(fields: [scorerId], references: [id])
+
+  @@index([matchId])
+  @@index([inningsId])
+  @@index([overNumber, ballNumber])
+  @@map("ball_by_ball")
+}
+
+// ========================
+// BATTING & BOWLING INNINGS
+// ========================
+
+model BattingInnings {
+  id            String   @id @default(cuid())
+  inningsId     String
+  playerId      String
+  teamId        String
+  battingOrder  Int
+  runs          Int      @default(0)
+  balls         Int      @default(0)
+  fours         Int      @default(0)
+  sixes         Int      @default(0)
+  isOut         Boolean  @default(false)
+  dismissalType String?  // BOWLED, CAUGHT, LBW, RUN_OUT, STUMPED, HIT_WICKET, RETIRED_HURT, RETIRED_OUT, NOT_OUT
+  dismissalBowlerId String?
+  dismissalFielderId String?
+  dismissalKeeperId  String?
+  strikeRate   Float?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  innings Innings       @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  player  PlayerProfile @relation(fields: [playerId], references: [id])
+
+  @@index([inningsId])
+  @@index([playerId])
+  @@map("batting_innings")
+}
+
+model BowlingInnings {
+  id             String   @id @default(cuid())
+  inningsId      String
+  playerId       String
+  teamId         String
+  overs          Float    @default(0)
+  balls          Int      @default(0)
+  maidens        Int      @default(0)
+  runs           Int      @default(0)
+  wickets        Int      @default(0)
+  wides          Int      @default(0)
+  noBalls        Int      @default(0)
+  economy        Float?
+  bowlingAverage Float?
+  strikeRate     Float?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  innings Innings       @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  player  PlayerProfile @relation(fields: [playerId], references: [id])
+
+  @@index([inningsId])
+  @@index([playerId])
+  @@map("bowling_innings")
+}
+
+// ========================
+// PARTNERSHIPS & FOW
+// ========================
+
+model Partnership {
+  id               String   @id @default(cuid())
+  inningsId        String
+  batsmanOneId     String
+  batsmanTwoId     String
+  runs             Int      @default(0)
+  balls            Int      @default(0)
+  batsmanOneRuns   Int      @default(0)
+  batsmanTwoRuns   Int      @default(0)
+  isCurrent        Boolean  @default(true)
+  wicketNumber     Int?
+  createdAt        DateTime @default(now())
+
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  @@index([inningsId])
+  @@map("partnerships")
+}
+
+model FallOfWicket {
+  id          String   @id @default(cuid())
+  inningsId   String
+  wicketNumber Int
+  teamScore   Int
+  teamOvers   Float
+  batsmanId   String
+  batsmanRuns Int
+  createdAt   DateTime @default(now())
+
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  @@index([inningsId])
+  @@map("fall_of_wickets")
+}
+
+// ========================
+// COMMENTARY
+// ========================
+
+model Commentary {
+  id          String   @id @default(cuid())
+  matchId     String
+  inningsId   String?
+  ballId      String?
+  overNumber  Int?
+  ballNumber  Int?
+  text        String
+  type        String   @default("AUTO") // AUTO, MANUAL, AI, EMOJI
+  isHighlight Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  match  Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  ball   BallByBall? @relation(fields: [ballId], references: [id])
+
+  @@index([matchId])
+  @@map("commentary")
+}
+
+// ========================
+// AWARDS & STATISTICS
+// ========================
+
+model Award {
+  id           String   @id @default(cuid())
+  tournamentId String?
+  matchId      String?
+  playerId     String
+  awardType    String   // MAN_OF_THE_MATCH, MAN_OF_THE_SERIES, ORANGE_CAP, PURPLE_CAP, BEST_BATSMAN, BEST_BOWLER, BEST_FIELDER, EMERGING_PLAYER, FAIR_PLAY
+  description  String?
+  season       String?
+  matchNumber  Int?
+  createdAt    DateTime @default(now())
+
+  tournament Tournament?    @relation(fields: [tournamentId], references: [id])
+  match      Match?         @relation(fields: [matchId], references: [id])
+  player     PlayerProfile  @relation(fields: [playerId], references: [id])
+
+  @@index([tournamentId, awardType])
+  @@index([matchId])
+  @@map("awards")
+}
+
+model TournamentStatistic {
+  id              String   @id @default(cuid())
+  tournamentId    String
+  playerId        String
+  category        String   // RUNS, WICKETS, CATCHES, SIXES, FOURS, HIGHEST_SCORE, BEST_BOWLING, ECONOMY, STRIKE_RATE, AVERAGE, MVP_POINTS
+  value           Float
+  rank            Int?
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+
+  tournament Tournament    @relation(fields: [tournamentId], references: [id])
+  player     PlayerProfile @relation(fields: [playerId], references: [id])
+
+  @@unique([tournamentId, playerId, category])
+  @@index([tournamentId, category])
+  @@map("tournament_statistics")
+}
+
+// ========================
+// SOCIAL
+// ========================
+
+model SocialFollow {
+  id         String   @id @default(cuid())
+  followerId String
+  followingId String
+  createdAt  DateTime @default(now())
+
+  follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("social_follows")
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  userId    String
+  matchId   String?
+  parentId  String?
+  text      String
+  likes     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  replies Comment[] @relation("CommentReplies")
+
+  @@index([userId])
+  @@index([matchId])
+  @@map("comments")
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String
+  targetType String   // MATCH, COMMENT, POST, TEAM, PLAYER
+  targetId  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, targetType, targetId])
+  @@map("likes")
+}
+
+// ========================
+// NOTIFICATIONS
+// ========================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  type      String   @default("INFO") // MATCH, TOURNAMENT, TEAM, SOCIAL, SYSTEM, PAYMENT
+  data      String?  // JSON
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ========================
+// SUBSCRIPTIONS & PAYMENTS
+// ========================
+
+model Subscription {
+  id            String   @id @default(cuid())
+  userId        String
+  plan          String   @default("FREE") // FREE, PREMIUM, PRO, ENTERPRISE
+  status        String   @default("ACTIVE") // ACTIVE, CANCELLED, EXPIRED, PAST_DUE
+  startDate     DateTime @default(now())
+  endDate       DateTime?
+  amount        Float?
+  currency      String   @default("INR")
+  paymentProvider String?
+  paymentId     String?
+  invoiceUrl    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("subscriptions")
+}
+
+// ========================
+// AUDIT LOG
+// ========================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  resource  String
+  resourceId String?
+  details   String?  // JSON
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action])
+  @@index([resource])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
