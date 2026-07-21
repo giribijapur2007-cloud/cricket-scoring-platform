@@ -22,7 +22,7 @@ interface AuthDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
+export default function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const login = useAppStore((s) => s.login);
 
   // Login state

@@ -150,7 +150,7 @@ const stats = [
 /*  Component                                                           */
 /* ------------------------------------------------------------------ */
 
-export function LandingView() {
+export default function LandingView() {
   const setCurrentView = useAppStore((s) => s.setCurrentView);
 
   const handleGetStarted = () => {
